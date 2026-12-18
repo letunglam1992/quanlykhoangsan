@@ -125,22 +125,32 @@ function hanGiayPhep(m){
 const getOverlaps = () => OVERLAPS || (OVERLAPS = K.findOverlaps(DB.mines));
 
 // ---------------- Bộ lọc dùng chung (danh sách + bản đồ) ----------------
-const F0 = () => ({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false, han:"", pa:false });
+const F0 = () => ({ q:"", nh:"", pl:"", sx:"", loai:"", xa:"", sec:"", tt:"", cb:false, han:"" });
+// Nhóm danh mục (thẻ đầu trang Danh sách mỏ)
+const NHOM = [
+  ["", "Tất cả", "13 phụ lục của Biểu", "i-layers", () => true],
+  ["pa", "Thăm dò, khai thác", "PL 5A – 5L (trừ 5H)", "i-pickaxe", m => thuocPhuongAn(m)],
+  ["bv", "Khoanh định bảo vệ", "PL 5M", "i-mountain", m => m.pl === "5M"],
+  ["iv", "Đánh giá tiềm năng", "PL IV", "i-target", m => m.pl === "IV"],
+  ["5h", "Đưa ra khỏi QH", "PL 5H", "i-archive", m => m.pl === "5H"]
+];
 const thuocPhuongAn = m => !["5H", "5M", "IV"].includes(m.pl); // PL 5A–5L, trừ 5H
 let F = Object.assign(F0(), lsGet(LS_FILTER, {}));
+if(F.pa){ F.nh = "pa"; } delete F.pa; // bộ lọc cũ "pa" -> nhóm
 function saveF(){ lsSet(LS_FILTER, F); }
 const fold = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 function applyFilter(list){
   const q = fold(F.q);
   return list.filter(m => {
+    if(F.nh){ const g = NHOM.find(n => n[0] === F.nh); if(g && !g[4](m)) return false; }
     if(F.pl && m.pl !== F.pl) return false;
+    if(F.sx && m.section !== F.sx) return false;
     if(F.loai && m.loai !== F.loai) return false;
     if(F.xa && !m.xa.concat(m.xaBanDo || []).some(x => xaChuan(x) === F.xa)) return false;
     if(F.sec && m.secKind !== F.sec) return false;
     if(F.tt === "Chưa cập nhật"){ if(tdOf(m).tinhTrang || m.pl === "5H") return false; }
     else if(F.tt && tinhTrang(m) !== F.tt) return false;
     if(F.cb && !m.canhBao.length) return false;
-    if(F.pa && !thuocPhuongAn(m)) return false;
     if(F.han){ const d = hanGiayPhep(m); if(d == null || (F.han === "het" ? d >= 0 : (d < 0 || d > HAN_SAP))) return false; }
     if(q && !fold(m.id + " " + m.ten + " " + m.xaText + " " + m.xa.join(" ") + " " + (m.xaBanDo || []).join(" ") + " " + m.loai + " " + m.ghiChu + " " + (tdOf(m).toChuc || "") + " " + (tdOf(m).giayPhep || "")).includes(q)) return false;
     return true;
@@ -151,15 +161,15 @@ const optHtml = (vals, cur, all) => `<option value="">${all}</option>` + vals.ma
 const SEC_KINDS = ["Đã có trong QH tỉnh", "Bổ sung mới", "Đưa ra khỏi QH", "Khác"];
 function xaOptions(){ return uniq(DB.mines.flatMap(m => m.xa.concat(m.xaBanDo || [])).map(xaChuan)); }
 // Thanh lọc cùng kiểu thanh công cụ danh sách dự án (select không nhãn, có aria-label)
-function filterSelects(){
-  return `<select data-f="pl" aria-label="Lọc theo phụ lục">${optHtml(DB.phuLuc.map(p => [p.code, "PL " + p.code + " — " + p.ten]), F.pl, "Tất cả phụ lục")}</select>
+function filterSelects(bo){
+  return `${bo === "pl" ? "" : `<select data-f="pl" aria-label="Lọc theo phụ lục">${optHtml(DB.phuLuc.map(p => [p.code, "PL " + p.code + " — " + p.ten]), F.pl, "Tất cả phụ lục")}</select>`}
     <select data-f="loai" aria-label="Lọc theo loại khoáng sản">${optHtml(uniq(DB.mines.map(m => m.loai)), F.loai, "Tất cả loại khoáng sản")}</select>
     <select data-f="xa" aria-label="Lọc theo xã, phường">${optHtml(xaOptions(), F.xa, "Tất cả xã, phường")}</select>
     <select data-f="sec" aria-label="Lọc theo quy hoạch">${optHtml(SEC_KINDS, F.sec, "Tất cả nhóm quy hoạch")}</select>
     <select data-f="tt" aria-label="Lọc theo tình trạng">${optHtml(["Chưa cập nhật"].concat(uniq(DB.mines.map(tinhTrang)).filter(x => x !== "Chưa cập nhật")), F.tt, "Tất cả tình trạng")}</select>
     <label class="chk-inline"><input type="checkbox" data-f="cb"${F.cb ? " checked" : ""}> Có cảnh báo</label>`;
 }
-const F_LABEL = { pl: v => "Phụ lục " + v, loai: v => v, xa: v => v, sec: v => v, tt: v => v === "Chưa cập nhật" ? "Chưa cập nhật theo dõi" : v, cb: () => "Có cảnh báo dữ liệu", pa: () => "Phương án thăm dò, khai thác (PL 5A–5L, trừ 5H)", q: v => "Tìm: “" + v + "”", han: v => v === "het" ? "Giấy phép đã hết hạn" : "Giấy phép sắp hết hạn" };
+const F_LABEL = { pl: v => "Phụ lục " + v, loai: v => v, xa: v => v, sec: v => v, tt: v => v === "Chưa cập nhật" ? "Chưa cập nhật theo dõi" : v, cb: () => "Có cảnh báo dữ liệu", nh: v => (NHOM.find(n => n[0] === v) || ["", v])[1], sx: v => "Mục: " + v, q: v => "Tìm: “" + v + "”", han: v => v === "het" ? "Giấy phép đã hết hạn" : "Giấy phép sắp hết hạn" };
 function chipsHtml(){
   const ch = Object.keys(F0()).filter(k => F[k]).map(k => `<span class="filter-chip">${esc(F_LABEL[k](F[k]))}<button type="button" data-chip="${k}" aria-label="Bỏ lọc">✕</button></span>`);
   return ch.join("") + (ch.length > 1 ? `<button type="button" class="btn small" data-f-reset>Bỏ tất cả bộ lọc</button>` : "");
@@ -361,7 +371,7 @@ function renderOverview(){
 }
 function overviewAction(a){
   if(a === "list") return goList({});
-  if(a === "quyhoach") return goList({ pa:true });
+  if(a === "quyhoach") return goList({ nh:"pa" });
   if(a === "chuatt") return goList({ tt:"Chưa cập nhật" });
   if(a.startsWith("lic:")){ licTab = a.slice(4) === "all" ? "sap" : a.slice(4); return show("license"); }
   show(a);
@@ -383,34 +393,129 @@ function sortList(list){
     return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "vi")) * sortDir;
   });
 }
+// Bố cục tra cứu: thẻ nhóm trên cùng · cây danh mục + bộ lọc đã lưu bên trái · kết quả nhóm theo mục bên phải
+let treeBy = lsGet("ks_tree_by", "pl"), treeOpen = lsGet("ks_tree_open", true), treeQ = "", listView = lsGet("ks_list_view", "nhom");
+const treeExp = new Set(), grpClosed = new Set();
+let savedF = lsGet("ks_saved_filters", []);
+const SORTS = [["pl:1", "Mặc định (theo mã)"], ["ten:1", "Tên mỏ A–Z"], ["dt:-1", "Diện tích lớn → nhỏ"], ["dt:1", "Diện tích nhỏ → lớn"], ["xa:1", "Xã, phường A–Z"], ["ttql:1", "Tình trạng"], ["cb:-1", "Nhiều cảnh báo trước"]];
+const xaCua = m => (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa.map(xaChuan).filter(Boolean));
+const plTen = c => { const p = DB.phuLuc.find(x => x.code === c); return p ? p.ten : ""; };
+const secNgan = s => String(s || "").replace(/^([A-Z]+\.|[IVX]+\.)\s*/, "$1 ").replace(/\s+/g, " ").trim();
+// danh sách đã lọc, bỏ qua các khóa của chính cây (để số đếm trên cây phản ánh các bộ lọc khác)
+function locTru(keys){ const save = {}; keys.forEach(k => { save[k] = F[k]; F[k] = F0()[k]; }); const r = applyFilter(DB.mines); Object.assign(F, save); return r; }
+function treeNodes(){
+  const tq = fold(treeQ), hit = t => !tq || fold(t).includes(tq);
+  if(treeBy === "pl"){
+    const base = locTru(["pl", "sx"]), g = groupBy(base, m => m.pl);
+    return DB.phuLuc.filter(p => g[p.code]).map(p => {
+      const gs = groupBy(g[p.code], m => m.section || "(không chia mục)");
+      const kids = Object.keys(gs).map(s => ({ key: s, label: secNgan(s), n: gs[s].length, on: F.pl === p.code && F.sx === s, f: { pl: p.code, sx: s === "(không chia mục)" ? "" : s } }));
+      const label = "PL " + p.code + " — " + p.ten;
+      return { key: p.code, label, n: g[p.code].length, on: F.pl === p.code && !F.sx, f: { pl: p.code, sx: "" }, kids: kids.length > 1 ? kids : [], show: hit(label) || kids.some(k => hit(k.label)) };
+    }).filter(n => n.show);
+  }
+  const k = treeBy, base = locTru([k]), g = groupBy(base, k === "xa" ? xaCua : m => m.loai);
+  return Object.keys(g).sort((a, b) => g[b].length - g[a].length || a.localeCompare(b, "vi")).filter(hit)
+    .map(v => ({ key: v, label: v, n: g[v].length, on: F[k] === v, f: { [k]: v }, dot: k === "loai" ? COLORS[v] : null }));
+}
+function treeHtml(){
+  const nodes = treeNodes(), tot = treeBy === "pl" ? locTru(["pl", "sx"]).length : locTru([treeBy]).length;
+  const allOn = treeBy === "pl" ? !F.pl : !F[treeBy];
+  const row = (n, lv) => `<div class="tree-row${n.on ? " on" : ""}" style="--lv:${lv}">
+      ${n.kids && n.kids.length ? `<button type="button" class="tree-tg" data-tg="${esc(n.key)}" aria-label="Mở/đóng">${icon(treeExp.has(n.key) || (treeQ && n.kids.length) ? "i-chevron-down" : "i-chevron-right", "ic-sm")}</button>` : '<span class="tree-tg"></span>'}
+      <button type="button" class="tree-lbl" data-node='${esc(JSON.stringify(n.f))}' title="${esc(n.label)}">${n.dot ? `<span class="dot" style="background:${n.dot}"></span>` : ""}<span class="tree-t">${esc(n.label)}</span></button><span class="tree-n">${n.n}</span></div>`;
+  return `<div class="tree-row tree-root${allOn ? " on" : ""}" style="--lv:0"><span class="tree-tg">${icon(treeBy === "pl" ? "i-layers" : treeBy === "xa" ? "i-map-pin" : "i-pickaxe", "ic-sm")}</span>
+      <button type="button" class="tree-lbl" data-node='${esc(JSON.stringify(treeBy === "pl" ? { pl: "", sx: "" } : { [treeBy]: "" }))}'><span class="tree-t"><b>${treeBy === "pl" ? "Tất cả phụ lục" : treeBy === "xa" ? "Tất cả xã, phường" : "Tất cả loại khoáng sản"}</b></span></button><span class="tree-n">${tot}</span></div>` +
+    (nodes.map(n => row(n, 1) + (n.kids && n.kids.length && (treeExp.has(n.key) || n.on || F.pl === n.key || treeQ) ? n.kids.map(k => row(k, 2)).join("") : "")).join("") || '<div class="empty-note">Không có mục phù hợp.</div>');
+}
 function renderList(){
   const el = $("#view-list");
   const list = sortList(applyFilter(DB.mines));
-  const fCount = ["pl", "loai", "xa", "sec", "tt", "cb"].filter(k => F[k]).length;
-  el.innerHTML = `
-    <div class="toolbar list-toolbar">
-      <div class="lt-filters">${filterSelects()}</div>
-      <span class="toolbar-spacer"></span>
-      <button class="btn" id="l-map" title="Xem các mỏ đang lọc trên bản đồ">${icon("i-map", "ic-sm")} Bản đồ</button>
-      <button class="btn" id="l-kmz" title="Tải ranh giới các mỏ đang lọc dạng KMZ">Tải KMZ</button>
-      <button class="btn primary" id="l-xlsx" title="Xuất danh sách đang hiển thị ra Excel">Xuất Excel</button>
-    </div>
-    <div class="chip-row">${chipsHtml()}</div>
-    <div class="list-count">Hiển thị <strong>${fmtInt(list.length)}</strong> / ${fmtInt(DB.mines.length)} khu vực mỏ${list.length ? ` &nbsp;·&nbsp; Tổng diện tích: <strong>${fmt(sumDt(list), 2)}</strong> ha (theo Biểu; Biểu không ghi thì tính từ tọa độ)` : ""}${fCount ? "" : ""}</div>
-    <div class="panel table-panel"><div class="table-scroll"><table class="list-table">
-      <thead><tr><th class="num">#</th>${COLS.map(c => `<th class="sortable${c[3] ? " " + c[3] : ""}${c[0] === sortKey ? " sorted" : ""}" data-k="${c[0]}"${c[0] === sortKey && sortDir < 0 ? ' data-dir="desc"' : ""}>${c[1]}</th>`).join("")}</tr></thead>
-      <tbody>${list.map((m, i) => { const t = tinhTrang(m), xs = (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa); const np = m.parts.reduce((s, p) => s + p.pts.length, 0); return `<tr class="clickable" tabindex="0" data-id="${m.id}">
-        <td class="num" style="color:var(--text-3)">${i + 1}</td>
+  const dem = NHOM.map(n => { const save = [F.nh, F.pl, F.sx]; F.nh = n[0]; F.pl = F.sx = ""; const c = applyFilter(DB.mines).length; [F.nh, F.pl, F.sx] = save; return c; });
+  const tongNhom = NHOM.map(n => DB.mines.filter(n[4]).length);
+  const curSort = sortKey + ":" + sortDir;
+  const groups = [];
+  if(listView === "nhom"){
+    const keyOf = m => treeBy === "xa" ? (xaCua(m)[0] || "(chưa xác định xã)") : treeBy === "loai" ? m.loai : m.pl + "|" + (m.section || "");
+    const idx = {}; list.forEach(m => { const k = keyOf(m); if(!idx[k]){ idx[k] = { k, ms: [] }; groups.push(idx[k]); } idx[k].ms.push(m); });
+  } else groups.push({ k: "", ms: list });
+  const gTitle = k => { if(treeBy !== "pl") return [k, ""]; const [pl, sec] = k.split("|"); return ["PL " + pl + " — " + plTen(pl), sec ? secNgan(sec) : ""]; };
+  let stt = 0;
+  const rowHtml = m => { const t = tinhTrang(m), xs = xaCua(m); const np = m.parts.reduce((s, p) => s + p.pts.length, 0); stt++; return `<tr class="clickable" tabindex="0" data-id="${m.id}">
+        <td class="num" style="color:var(--text-3)">${stt}</td>
         <td class="nowrap"><span class="badge pl-badge">${esc(maHien(m))}</span></td>
-        <td class="name-cell"><div class="proj-name-text">${esc(m.ten)}</div><div class="sub-line">${esc(m.secKind)}</div></td>
-        <td class="xa-cell">${esc(xs.length > 2 ? xs.slice(0, 2).join(", ") + " +" + (xs.length - 2) : xs.join(", ")) || '<span class="muted">—</span>'}</td>
+        <td class="name-cell"><div class="proj-name-text">${esc(m.ten)}</div><div class="sub-line">${icon("i-map-pin", "ic-xs")} ${esc(xs.length > 2 ? xs.slice(0, 2).join(", ") + " +" + (xs.length - 2) : xs.join(", ") || "—")}${listView === "bang" && m.secKind && m.secKind !== "Khác" ? " · " + esc(m.secKind) : ""}</div></td>
         <td><span class="dot" style="background:${COLORS[m.loai]}"></span>${esc(m.loai)}</td>
         <td class="num">${fmt(dtQL(m))}</td>
-        <td class="num">${m.parts.length ? (m.kieu === "vung" ? "Vùng" : "Điểm") + ` <span class="muted">${np} đ.</span>` : '<span class="due soon">Chưa có</span>'}</td>
-        <td><span class="status-pill ${ttClass(t)}">${esc(t)}</span></td>
-        <td class="num">${m.canhBao.length ? `<span class="status-pill ${m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat") ? "trehan" : "dang"}" title="${esc(m.canhBao.map(c => c.msg).join("\n"))}">${m.canhBao.length}</span>` : ""}</td></tr>`; }).join("") ||
-      `<tr><td colspan="${COLS.length + 1}"><div class="empty-note">Không tìm thấy mỏ phù hợp. Thử bỏ bớt bộ lọc.</div></td></tr>`}</tbody></table></div></div>`;
+        <td class="num">${m.parts.length ? `<span title="${m.kieu === "vung" ? "Ranh giới vùng" : "Điểm"}, ${np} điểm góc">${m.kieu === "vung" ? "Vùng" : "Điểm"} <span class="muted">${np}</span></span>` : '<span class="due soon">Chưa có</span>'}</td>
+        <td><span class="status-pill nowrap ${ttClass(t)}">${esc(t)}</span></td>
+        <td class="num">${m.canhBao.length ? `<span class="status-pill ${m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat") ? "trehan" : "dang"}" title="${esc(m.canhBao.map(c => c.msg).join("\n"))}">${m.canhBao.length}</span>` : ""}</td></tr>`; };
+  const LCOLS = [["pl", "Mã"], ["ten", "Tên mỏ · xã, phường"], ["loai", "Loại khoáng sản"], ["dt", "Diện tích (ha)", "num"], ["khu", "Điểm góc", "num"], ["ttql", "Tình trạng"], ["cb", "Cảnh báo", "num"]];
+  const thead = `<thead><tr><th class="num">STT</th>${LCOLS.map(c => `<th class="sortable${c[2] ? " " + c[2] : ""}${c[0] === sortKey ? " sorted" : ""}" data-k="${c[0]}"${c[0] === sortKey && sortDir < 0 ? ' data-dir="desc"' : ""}>${c[1]}</th>`).join("")}</tr></thead>`;
+  const body = !list.length ? `<div class="empty-note">Không tìm thấy mỏ phù hợp.<br><button type="button" class="btn small" data-f-reset style="margin-top:8px">Bỏ tất cả bộ lọc</button></div>` :
+    listView === "nhom" ? groups.map(g => { const [t1, t2] = gTitle(g.k), closed = grpClosed.has(g.k); return `<section class="res-group${closed ? " closed" : ""}">
+        <button type="button" class="res-head" data-grp="${esc(g.k)}" aria-expanded="${!closed}">${icon(closed ? "i-chevron-right" : "i-chevron-down", "ic-sm")}<span class="res-t">${esc(t2 || t1)}</span>
+          <span class="muted">(${g.ms.length} khu vực · ${fmt(sumDt(g.ms), 2)} ha)</span>${t2 ? `<span class="res-sub">${esc(t1)}</span>` : ""}</button>
+        ${closed ? "" : `<div class="table-scroll"><table class="list-table">${thead}<tbody>${g.ms.map(rowHtml).join("")}</tbody></table></div>`}</section>`; }).join("")
+    : `<div class="table-scroll"><table class="list-table">${thead}<tbody>${list.map(rowHtml).join("")}</tbody></table></div>`;
+  el.innerHTML = `
+    <div class="cat-tabs" role="tablist" aria-label="Nhóm danh mục">${NHOM.map((n, i) => `<button type="button" role="tab" class="cat-tab${F.nh === n[0] ? " on" : ""}" data-nh="${n[0]}" aria-selected="${F.nh === n[0]}">
+      ${icon(n[3])}<span><b title="${esc(n[1])}">${n[1]}</b><small>${n[2]}</small></span><em class="cat-n" title="${dem[i]} khu vực khớp bộ lọc / ${tongNhom[i]} khu vực">${dem[i] === tongNhom[i] ? tongNhom[i] : dem[i] + "/" + tongNhom[i]}</em></button>`).join("")}</div>
+    <div class="lookup${treeOpen ? "" : " tree-closed"}">
+      <aside class="lookup-side">
+        <div class="panel lk-tree">
+          <div class="lk-head"><h3>Danh mục tra cứu</h3><button type="button" class="tbtn icon-only" id="lk-close" title="Thu gọn danh mục" aria-label="Thu gọn danh mục">«</button></div>
+          <div class="seg seg-full" role="group" aria-label="Phân nhóm danh mục">${[["pl", "Phụ lục"], ["loai", "Loại KS"], ["xa", "Xã, phường"]].map(b => `<button type="button" data-tb="${b[0]}" class="${treeBy === b[0] ? "on" : ""}">${b[1]}</button>`).join("")}</div>
+          <label class="lk-search">${icon("i-search", "ic-sm")}<input id="lk-q" type="search" placeholder="Tìm trong danh mục..." value="${esc(treeQ)}" aria-label="Tìm trong danh mục"></label>
+          <div class="tree" id="lk-tree">${treeHtml()}</div>
+        </div>
+        <div class="panel lk-saved">
+          <div class="lk-head"><h3>Bộ lọc đã lưu</h3></div>
+          <div class="saved-list">${savedF.length ? savedF.map((s, i) => `<div class="saved-row"><button type="button" class="tree-lbl" data-sv="${i}" title="Áp dụng bộ lọc">${icon("i-filter", "ic-sm")}<span class="tree-t">${esc(s.ten)}</span></button><button type="button" class="tbtn icon-only" data-sv-del="${i}" title="Xóa bộ lọc đã lưu" aria-label="Xóa bộ lọc ${esc(s.ten)}">${icon("i-x", "ic-sm")}</button></div>`).join("") : '<div class="muted" style="font-size:13px">Chưa có bộ lọc nào.</div>'}</div>
+          <form class="saved-add" id="sv-form"><input id="sv-name" placeholder="Tên bộ lọc (vd: Cát sỏi Mường La)" aria-label="Tên bộ lọc"><button class="btn small" type="submit">${icon("i-plus", "ic-sm")} Lưu bộ lọc hiện tại</button></form>
+        </div>
+      </aside>
+      <div class="lookup-main">
+        <div class="panel table-panel res-panel">
+          <div class="res-top">
+            ${treeOpen ? "" : `<button type="button" class="tbtn" id="lk-open" title="Mở danh mục tra cứu">» Danh mục</button>`}
+            <h3>Kết quả tra cứu <span class="muted" style="font-weight:400">(${fmtInt(list.length)} khu vực · ${fmt(sumDt(list), 2)} ha)</span></h3>
+            <span class="toolbar-spacer"></span>
+            <select id="l-sort" aria-label="Sắp xếp">${SORTS.map(o => `<option value="${o[0]}"${o[0] === curSort ? " selected" : ""}>Sắp xếp: ${o[1]}</option>`).join("")}${SORTS.some(o => o[0] === curSort) ? "" : `<option selected>Sắp xếp theo cột</option>`}</select>
+            <div class="seg" role="group" aria-label="Kiểu hiển thị"><button type="button" data-lv="nhom" class="${listView === "nhom" ? "on" : ""}" title="Nhóm theo mục">${icon("i-list", "ic-sm")}</button><button type="button" data-lv="bang" class="${listView === "bang" ? "on" : ""}" title="Bảng liền">${icon("i-table", "ic-sm")}</button></div>
+          </div>
+          <div class="lt-filters res-filters">${filterSelects("pl")}<span class="toolbar-spacer"></span>
+            <button class="btn" id="l-map" title="Xem các mỏ đang lọc trên bản đồ">${icon("i-map", "ic-sm")} Bản đồ</button>
+            <button class="btn" id="l-kmz" title="Tải ranh giới các mỏ đang lọc dạng KMZ">KMZ</button>
+            <button class="btn primary" id="l-xlsx" title="Xuất danh sách đang hiển thị ra Excel">Excel</button></div>
+          <div class="chip-row">${chipsHtml()}</div>
+          ${listView === "nhom" && groups.length > 1 ? `<div class="res-tools"><button type="button" class="lnk" id="g-all-open">Mở tất cả</button> · <button type="button" class="lnk" id="g-all-close">Thu gọn tất cả</button> <span class="muted">· ${groups.length} nhóm</span></div>` : ""}
+          <div class="res-body">${body}</div>
+        </div>
+      </div>
+    </div>`;
   bindFilter(el, renderList);
+  const set = patch => { Object.assign(F, patch); saveF(); renderList(); };
+  $$("[data-nh]", el).forEach(b => b.onclick = () => { const v = b.dataset.nh; set({ nh: v, pl: F.pl && !NHOM.find(n => n[0] === v)[4]({ pl: F.pl }) ? "" : F.pl, sx: F.pl && !NHOM.find(n => n[0] === v)[4]({ pl: F.pl }) ? "" : F.sx }); });
+  $$("[data-tb]", el).forEach(b => b.onclick = () => { treeBy = b.dataset.tb; treeQ = ""; lsSet("ks_tree_by", treeBy); grpClosed.clear(); renderList(); });
+  const q = $("#lk-q"); q.oninput = () => { treeQ = q.value; const t = $("#lk-tree"); t.innerHTML = treeHtml(); bindTree(t); };
+  function bindTree(t){ $$("[data-node]", t).forEach(b => b.onclick = () => { const f = JSON.parse(b.dataset.node); if(f.pl) treeExp.add(f.pl); set(f); }); $$("[data-tg]", t).forEach(b => b.onclick = () => { const k = b.dataset.tg; treeExp.has(k) ? treeExp.delete(k) : treeExp.add(k); t.innerHTML = treeHtml(); bindTree(t); }); }
+  bindTree($("#lk-tree"));
+  $("#lk-close").onclick = () => { treeOpen = false; lsSet("ks_tree_open", false); renderList(); };
+  if($("#lk-open")) $("#lk-open").onclick = () => { treeOpen = true; lsSet("ks_tree_open", true); renderList(); };
+  $$("[data-sv]", el).forEach(b => b.onclick = () => { const s = savedF[+b.dataset.sv]; F = Object.assign(F0(), s.f); $("#global-search").value = F.q; saveF(); renderList(); toast("Đã áp dụng bộ lọc “" + s.ten + "”"); });
+  $$("[data-sv-del]", el).forEach(b => b.onclick = () => { const i = +b.dataset.svDel, s = savedF[i]; savedF.splice(i, 1); lsSet("ks_saved_filters", savedF); renderList();
+    toast("Đã xóa bộ lọc “" + s.ten + "”", false, { actionLabel: "Hoàn tác", onAction: () => { savedF.splice(i, 0, s); lsSet("ks_saved_filters", savedF); renderList(); } }); });
+  $("#sv-form").onsubmit = e => { e.preventDefault(); const ten = $("#sv-name").value.trim();
+    if(!Object.keys(F0()).some(k => F[k])) return toast("Chưa có bộ lọc nào đang áp dụng", true);
+    if(!ten) { $("#sv-name").focus(); return toast("Nhập tên bộ lọc", true); }
+    const f = {}; Object.keys(F0()).forEach(k => { if(F[k]) f[k] = F[k]; });
+    savedF = savedF.filter(s => s.ten !== ten).concat([{ ten, f }]); lsSet("ks_saved_filters", savedF); renderList(); toast("Đã lưu bộ lọc “" + ten + "”"); };
+  $("#l-sort").onchange = e => { const [k, d] = e.target.value.split(":"); if(!d) return; sortKey = k; sortDir = +d; renderList(); };
+  $$("[data-lv]", el).forEach(b => b.onclick = () => { listView = b.dataset.lv; lsSet("ks_list_view", listView); renderList(); });
+  $$("[data-grp]", el).forEach(b => b.onclick = () => { const k = b.dataset.grp; grpClosed.has(k) ? grpClosed.delete(k) : grpClosed.add(k); renderList(); });
+  if($("#g-all-open")) $("#g-all-open").onclick = () => { grpClosed.clear(); renderList(); };
+  if($("#g-all-close")) $("#g-all-close").onclick = () => { groups.forEach(g => grpClosed.add(g.k)); renderList(); };
   $$("th[data-k]", el).forEach(th => th.onclick = () => { if(sortKey === th.dataset.k) sortDir = -sortDir; else { sortKey = th.dataset.k; sortDir = 1; } renderList(); });
   $$("tr[data-id]", el).forEach(r => activate(r, () => openDetail(r.dataset.id)));
   $("#l-kmz").onclick = () => exportKmz(list, "mo-khoang-san-loc");
@@ -553,7 +658,14 @@ function openDetail(id, tab){
 
 // ---------------- Bản đồ ----------------
 let MAP = null, mineLayer = null, xaLayer = null, vxLayer = null, focusId = null, layerById = {};
-const hiddenLoai = new Set();
+const hiddenLoai = new Set(), hiddenTT = new Set();
+let mapMode = lsGet("ks_map_mode", "loai"); // tô màu ranh giới: "loai" (loại khoáng sản) | "tt" (tình trạng cấp phép)
+const TT_COLORS = { "Chưa cập nhật": "#9aa3ad", "Chưa cấp phép": "#64748b", "Đang lập hồ sơ đấu giá": "#f2b632", "Đã đấu giá quyền khai thác": "#f97316",
+  "Đã cấp phép thăm dò": "#38bdf8", "Đã cấp phép khai thác": "#16a34a", "Tạm dừng khai thác": "#a855f7", "Đã đóng cửa mỏ": "#7c2d12",
+  "Khoanh định bảo vệ": "#0e7490", "Đưa ra khỏi quy hoạch": "#dc2626" };
+const mapKey = m => mapMode === "tt" ? tinhTrang(m) : m.loai;
+const mapHidden = () => mapMode === "tt" ? hiddenTT : hiddenLoai;
+function mapColor(m){ if(mapMode !== "tt") return COLORS[m.loai]; const t = tinhTrang(m); return TT_COLORS[t] || K.colorFor("tt:" + t, TT_COLORS); }
 function renderMap(){
   const el = $("#view-map");
   if(!window.L){
@@ -589,23 +701,30 @@ function renderMap(){
 function drawMines(){
   const loiGo = m => m.canhBao.some(c => c.loai === "ngoai_tinh" && /kiểm tra lỗi gõ/.test(c.msg));
   const all = applyFilter(DB.mines);
-  const list = all.filter(m => m.parts.length && !hiddenLoai.has(m.loai) && !loiGo(m));
+  const hid = mapHidden();
+  const list = all.filter(m => m.parts.length && !hid.has(mapKey(m)) && !loiGo(m));
   const bad = all.filter(loiGo);
-  const loais = uniq(all.filter(m => m.parts.length).map(m => m.loai));
+  const coTd = all.filter(m => m.parts.length && !loiGo(m)), demKey = {};
+  coTd.forEach(m => { const k = mapKey(m); demKey[k] = (demKey[k] || 0) + 1; });
+  const loais = mapMode === "tt" ? TINH_TRANG.concat(["Chưa cập nhật"]).filter(k => demKey[k]).concat(uniq(Object.keys(demKey)).filter(k => !TT_COLORS[k]))
+    : uniq(coTd.map(m => m.loai));
+  const keyColor = k => mapMode === "tt" ? (TT_COLORS[k] || K.colorFor("tt:" + k, TT_COLORS)) : COLORS[k];
   $("#map-toolbar").innerHTML = `<div class="lt-filters">${filterSelects()}</div><span class="toolbar-spacer"></span>
     <button class="btn" id="m-fit">Thu phóng vừa</button><button class="btn primary" id="m-kmz">Tải KMZ đang hiển thị</button>`;
   $("#map-chips").innerHTML = chipsHtml();
-  $("#map-legend").innerHTML = `<span class="muted">Loại khoáng sản (bấm để ẩn/hiện):</span>` + loais.map(l => `<label class="legend-item${hiddenLoai.has(l) ? " off" : ""}"><input type="checkbox" data-loai="${esc(l)}"${hiddenLoai.has(l) ? "" : " checked"}><span class="dot" style="background:${COLORS[l]}"></span>${esc(l)}</label>`).join("");
+  $("#map-legend").innerHTML = `<div class="seg" role="group" aria-label="Tô màu ranh giới theo"><button type="button" data-mode="loai" class="${mapMode === "loai" ? "on" : ""}">Loại khoáng sản</button><button type="button" data-mode="tt" class="${mapMode === "tt" ? "on" : ""}">Tình trạng cấp phép</button></div>
+    <span class="muted">Bấm để ẩn/hiện:</span>` + loais.map(l => `<label class="legend-item${hid.has(l) ? " off" : ""}"><input type="checkbox" data-loai="${esc(l)}"${hid.has(l) ? "" : " checked"}><span class="dot" style="background:${keyColor(l)}"></span>${esc(l)} <span class="muted">${demKey[l]}</span></label>`).join("");
   $("#map-note").innerHTML = `Hiển thị <strong>${fmtInt(list.length)}</strong> khu vực có tọa độ khớp bộ lọc. Phóng to từ mức 15 để hiện số hiệu điểm góc.` +
     (bad.length ? ` <span class="due late">${bad.length} khu vực có điểm tọa độ sai (ngoài tỉnh) không vẽ: ${bad.map(m => `<a href="#" class="lnk" data-open="${m.id}">${esc(maHien(m))}</a>`).join(", ")}</span>` : "");
   const pnl = $("#view-map");
   bindFilter(pnl, drawMines);
-  $$("[data-loai]", pnl).forEach(c => c.onchange = () => { c.checked ? hiddenLoai.delete(c.dataset.loai) : hiddenLoai.add(c.dataset.loai); drawMines(); });
+  $$("[data-loai]", pnl).forEach(c => c.onchange = () => { c.checked ? hid.delete(c.dataset.loai) : hid.add(c.dataset.loai); drawMines(); });
+  $$("[data-mode]", pnl).forEach(b => b.onclick = () => { mapMode = b.dataset.mode; lsSet("ks_map_mode", mapMode); drawMines(); });
   $$("[data-open]", pnl).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open, "canhbao"); });
   if(mineLayer) MAP.removeLayer(mineLayer);
   mineLayer = L.featureGroup(); layerById = {};
   list.forEach(m => {
-    const color = COLORS[m.loai], g = L.featureGroup();
+    const color = mapColor(m), g = L.featureGroup();
     m.parts.forEach(p => {
       if(p.kieu === "vung") L.polygon(p.pts.map(q => [q.lat, q.lon]), { color, weight: 2, fillOpacity: 0.3 }).addTo(g);
       else p.pts.forEach(q => L.circleMarker([q.lat, q.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 1 }).addTo(g));

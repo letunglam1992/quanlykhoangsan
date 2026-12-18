@@ -12,9 +12,9 @@ khối "Cần chú ý", thẻ chỉ số điều hành, ngăn chi tiết bên ph
 - **Tìm kiếm** (ô trên đầu trang, phím `/`): không phân biệt dấu; gõ từ 2 ký tự hiện gợi ý xã, phường / loại khoáng sản (lọc danh sách) và tên mỏ (mở chi tiết).
 - **Giấy phép, thời hạn**: đã hết hạn, sắp hết hạn, còn hạn, đã cấp phép nhưng chưa nhập thời hạn.
 - **Mỏ theo xã, phường**: 75 xã, phường — số mỏ, diện tích, loại khoáng sản, đã cấp phép, cảnh báo; xuất Excel.
-- **Danh sách mỏ**: lọc (phụ lục, loại KS, xã, đã có trong QH / bổ sung, tình trạng, có cảnh báo), sắp xếp, chi tiết từng mỏ
+- **Danh sách mỏ** (bố cục tra cứu): thẻ nhóm (Tất cả · Thăm dò, khai thác · Khoanh định bảo vệ · Đánh giá tiềm năng · Đưa ra khỏi QH); cây "Danh mục tra cứu" theo phụ lục → mục / loại KS / xã, có ô tìm và số đếm; "Bộ lọc đã lưu" (localStorage `ks_saved_filters`); kết quả nhóm theo mục (mở/thu gọn) hoặc bảng liền, sắp xếp, lọc thêm, chi tiết từng mỏ
   (tọa độ VN-2000 + WGS84, diện tích Biểu và diện tích tính từ tọa độ), **theo dõi quản lý** (tình trạng, tổ chức, giấy phép, thời hạn...).
-- **Bản đồ**: ranh giới mỏ trên ảnh vệ tinh / bản đồ địa hình, địa giới 75 xã, phường; số hiệu điểm góc khi phóng to ≥ 15.
+- **Bản đồ**: ranh giới mỏ trên ảnh vệ tinh / bản đồ địa hình, địa giới 75 xã, phường; số hiệu điểm góc khi phóng to ≥ 15. Tô màu ranh giới theo loại khoáng sản hoặc tình trạng cấp phép (`ks_map_mode`).
 - **Rà soát dữ liệu**: tọa độ ngoài phạm vi tỉnh (lỗi gõ số), ranh giới tự cắt, diện tích lệch Biểu > 10%, chỉ có 2 điểm,
   xã ghi trong Biểu khác vị trí tọa độ, các khu vực chồng lấn ranh giới. Xuất Excel kết quả.
 - **Tạo KMZ từ tọa độ**: dán bảng tọa độ điểm góc (bất kỳ hồ sơ nào) → xem trước, diện tích, tải KMZ/KML; đổi 1 điểm WGS84 → VN-2000.
