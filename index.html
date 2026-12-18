@@ -1366,6 +1366,16 @@ button.tree-tg:hover{background:var(--surface-hover, var(--surface-2)); color:va
 .map-float .btn.on{background:var(--primary);}
 @media (max-width:860px){ .map-float{left:50px; right:56px;} .map-float .btn{padding:6px 9px; font-size:12.5px;} }
 .btn-lnk{background:none; border:0; padding:0; font:inherit; cursor:pointer;}
+
+/* Bản đồ không được đè lên ngăn chi tiết, thanh bên, menu (Leaflet dùng z-index 400–1000): tách lớp xếp chồng riêng */
+.map-wrap, #tool-map{position:relative; z-index:0; isolation:isolate;}
+/* Menu "Thêm" trên điện thoại: hiện dạng tấm dưới đáy màn hình, không tràn mép */
+@media (max-width:860px){
+  .app-menu{position:fixed; left:10px; right:10px; top:auto; bottom:10px; min-width:0; max-height:75vh; overflow-y:auto; z-index:70; padding:8px;}
+  .app-menu button{padding:12px 12px; font-size:15px;}
+}
+/* Nút ☰ nổi không đè lên ngăn chi tiết, hộp thoại, menu "Thêm" */
+body:has(#modal-root .overlay) .side-toggle, body:has(#confirm-root .overlay) .side-toggle, body:has(#app-menu:not([hidden])) .side-toggle{display:none;}
 </style>
 </head>
 <body>
