@@ -103,6 +103,11 @@ a.lnk{color:var(--primary);cursor:pointer;text-decoration:underline;}
 @media print{.top,.filters,.btn{display:none!important;} .tbl-wrap{max-height:none;}}
 .filters input[type=checkbox]{min-width:0;width:auto!important;}
 .map-side .filters .chk{flex-direction:row;}
+
+/* Bỏ viền focus hình chữ nhật của trình duyệt khi bấm vào vùng trên bản đồ */
+.leaflet-container path.leaflet-interactive:focus,
+.leaflet-container .leaflet-interactive:focus,
+.leaflet-container svg:focus{outline:none}
 </style>
 </head>
 <body>
