@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quản lý mỏ khoáng sản — tỉnh Sơn La</title>
+<meta name="theme-color" content="#0d3327">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mỏ KS Sơn La">
+<!-- PWA: manifest + sw.js ở gốc trang (chỉ có tác dụng khi chạy qua https, VD Vercel) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
 <script>try{var t=localStorage.getItem("ks_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
@@ -87,6 +96,7 @@
     <div class="side-label">Công cụ</div>
     <button type="button" class="tab-btn side-nav" data-view="tool" title="Tạo KMZ từ tọa độ"><svg class="ic"><use href="#i-crosshair"/></svg><span class="side-text">Tạo KMZ từ tọa độ</span></button>
     <button type="button" class="tab-btn side-nav" data-view="data" title="Dữ liệu, sao lưu"><svg class="ic"><use href="#i-sheet"/></svg><span class="side-text">Dữ liệu, sao lưu</span></button>
+    <button type="button" class="side-nav" id="side-install-nav" title="Cài ứng dụng lên điện thoại"><svg class="ic"><use href="#i-download"/></svg><span class="side-text">Cài lên điện thoại</span></button>
     <button type="button" class="side-nav" id="side-about-nav" title="Giới thiệu, bản quyền"><svg class="ic"><use href="#i-info"/></svg><span class="side-text">Giới thiệu, bản quyền</span></button>
   </nav>
   <div class="side-foot"><span class="side-text side-src" id="side-src"></span>
@@ -130,6 +140,7 @@
             <button type="button" role="menuitem" data-menu="backup"><svg class="ic"><use href="#i-download"/></svg>Xuất sao lưu (JSON)</button>
             <button type="button" role="menuitem" data-menu="restore"><svg class="ic"><use href="#i-history"/></svg>Khôi phục từ sao lưu…</button>
             <div class="menu-sep"></div>
+            <button type="button" role="menuitem" data-menu="install"><svg class="ic"><use href="#i-download"/></svg>Cài ứng dụng lên điện thoại, máy tính…</button>
             <button type="button" role="menuitem" data-menu="about"><svg class="ic"><use href="#i-info"/></svg>Giới thiệu, bản quyền</button>
           </div>
         </div>

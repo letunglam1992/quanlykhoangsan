@@ -21,11 +21,13 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&am
 const fmt = (v, d) => v == null || !isFinite(v) ? "" : K.fmtNum(v, d == null ? 2 : d);
 const fmtInt = v => K.fmtNum(v, 0);
 const normName = s => String(s || "").normalize("NFC").toLowerCase().replace(/^(xã|phường|thị trấn)\s+/, "").replace(/\s+/g, " ").trim();
-function toast(msg, err){
+function toast(msg, err, opt){
   const root = $("#toast-root"); if(!root) return;
   const t = document.createElement("div"); t.className = "toast" + (err ? " error" : "");
-  t.innerHTML = `<span>${esc(msg)}</span>`; root.appendChild(t);
-  setTimeout(() => t.remove(), err ? 6000 : 3500);
+  t.innerHTML = `<span>${esc(msg)}</span>` + (opt && opt.actionLabel ? `<button type="button" class="toast-action">${esc(opt.actionLabel)}</button><button type="button" class="toast-close" aria-label="Đóng">✕</button>` : "");
+  root.appendChild(t);
+  if(opt && opt.actionLabel){ t.querySelector(".toast-action").onclick = () => { t.remove(); opt.onAction(); }; t.querySelector(".toast-close").onclick = () => t.remove(); }
+  if(!(opt && opt.duration === 0)) setTimeout(() => t.remove(), err ? 6000 : 3500);
 }
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ toast("Không lưu được vào bộ nhớ trình duyệt: " + e.message, true); return false; } }
@@ -915,8 +917,9 @@ function wireShell(){
   mb.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; mb.setAttribute("aria-expanded", String(!menu.hidden)); };
   document.addEventListener("click", e => { if(!menu.hidden && !menu.contains(e.target)){ menu.hidden = true; mb.setAttribute("aria-expanded", "false"); } });
   $$("[data-menu]", menu).forEach(b => b.onclick = () => { menu.hidden = true;
-    ({ import: () => { show("data"); $("#d-file").click(); }, excel: () => exportExcel(DB.mines), "kmz-loai": exportKmzLoai, backup: backupTD, about: openAboutModal, restore: () => $("#restore-input").click() })[b.dataset.menu](); });
+    ({ import: () => { show("data"); $("#d-file").click(); }, excel: () => exportExcel(DB.mines), "kmz-loai": exportKmzLoai, backup: backupTD, about: openAboutModal, install: installApp, restore: () => $("#restore-input").click() })[b.dataset.menu](); });
   $("#restore-input").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if(f) restoreTD(f); };
+  $("#side-install-nav").onclick = () => { setSideOpen(false); installApp(); };
   $("#side-about").onclick = openAboutModal; $("#side-about-nav").onclick = () => { setSideOpen(false); openAboutModal(); };
   $("#btn-kmz-all").onclick = () => exportKmz(DB.mines, "mo-khoang-san-son-la-" + today());
   window.addEventListener("hashchange", () => { const v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if(v && v !== current) show(v); });
@@ -959,6 +962,48 @@ function openAboutModal(){
   ovl.addEventListener("mousedown", e => down = e.target === ovl); ovl.addEventListener("click", e => { if(e.target === ovl && down) close(); });
   ovl.addEventListener("keydown", e => { if(e.key === "Escape"){ e.stopPropagation(); close(); } });
   $("#about-x").focus();
+}
+
+// ---------------- Cài ứng dụng (PWA) — cùng cách làm với phần mềm theo dõi dự án đầu tư ----------------
+// Chỉ chạy khi mở qua http(s) (Vercel); mở tệp trực tiếp (file://) thì bỏ qua.
+let pwaInstallEvt = null;
+const isStandaloneApp = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function registerPwa(){
+  if(!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js").catch(e => console.warn("Không đăng ký được service worker", e));
+  let shown = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if(!hadController || shown) return;
+    shown = true; toast("Đã có phiên bản phần mềm mới.", false, { actionLabel: "Tải lại", onAction: () => location.reload(), duration: 0 });
+  });
+}
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); pwaInstallEvt = e; });
+window.addEventListener("appinstalled", () => { pwaInstallEvt = null; toast("Đã cài ứng dụng — mở từ biểu tượng “Mỏ KS Sơn La” trên màn hình chính."); });
+async function installApp(){
+  if(isStandaloneApp()){ toast("Bạn đang dùng bản đã cài trên máy."); return; }
+  if(pwaInstallEvt){ pwaInstallEvt.prompt(); try{ await pwaInstallEvt.userChoice; }catch(e){} pwaInstallEvt = null; return; }
+  const ios = isIOS(), root = $("#confirm-root");
+  root.innerHTML = `<div class="overlay" id="inst-overlay" style="z-index:210;"><div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="inst-title" style="max-width:560px;width:min(94vw,560px);text-align:left;padding:0;">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);"><h3 id="inst-title" style="margin:0;">Cài ứng dụng lên máy</h3>
+      <button class="btn small" id="inst-x" type="button" aria-label="Đóng" style="border:0;background:none;">✕</button></div>
+    <div style="padding:10px 20px 18px;font-size:13.5px;line-height:1.55">
+      <p style="margin:0 0 8px;">Cài để mở phần mềm từ màn hình chính như một ứng dụng: mở nhanh, toàn màn hình, xem được danh sách mỏ, chi tiết và ranh giới khi mất sóng (nền ảnh vệ tinh cần có mạng).</p>
+      ${location.protocol === "file:" ? `<p class="muted">Bạn đang mở tệp trực tiếp trên máy — hãy mở địa chỉ https://quanlykhoangsan.vercel.app để cài.</p>` : ""}
+      <div class="help-sec">${ios ? "iPhone / iPad (Safari)" : "Điện thoại Android (Chrome)"}</div>
+      <ol style="margin:4px 0 8px;padding-left:20px">${ios
+        ? `<li>Mở trang bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b> → <b>Thêm</b>.</li>`
+        : `<li>Mở trang bằng <b>Chrome</b>.</li><li>Bấm menu <b>⋮</b> → <b>Cài đặt ứng dụng</b> (hoặc <b>Thêm vào màn hình chính</b>).</li>`}</ol>
+      <div class="help-sec">Máy tính (Chrome, Edge)</div>
+      <ul style="margin:4px 0 0;padding-left:20px"><li>Bấm biểu tượng <b>Cài đặt</b> ở cuối thanh địa chỉ, hoặc menu → <b>Cài đặt trang này dưới dạng ứng dụng</b>.</li></ul>
+    </div>
+    <div style="display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border);"><button class="btn primary" id="inst-close" type="button">Đóng</button></div></div></div>`;
+  const close = () => { root.innerHTML = ""; };
+  $("#inst-x").onclick = close; $("#inst-close").onclick = close;
+  $("#inst-overlay").addEventListener("click", e => { if(e.target.id === "inst-overlay") close(); });
+  $("#inst-overlay").addEventListener("keydown", e => { if(e.key === "Escape"){ e.stopPropagation(); close(); } });
+  $("#inst-x").focus();
 }
 
 // ---------------- Ô tìm kiếm: gợi ý tên mỏ, xã, loại khoáng sản khi gõ ----------------
@@ -1009,4 +1054,5 @@ function wireSuggest(gs){
 
 loadDb();
 wireShell();
+registerPwa();
 show((location.hash.match(/^#\/(\w+)/) || [])[1] || "overview");

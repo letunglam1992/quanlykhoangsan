@@ -1,0 +1,23 @@
+{
+  "name": "Quản lý mỏ khoáng sản tỉnh Sơn La",
+  "short_name": "Mỏ KS Sơn La",
+  "description": "Theo dõi khu vực mỏ, ranh giới trên bản đồ, giấy phép và thời hạn khai thác khoáng sản tỉnh Sơn La",
+  "lang": "vi",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f2ec",
+  "theme_color": "#0d3327",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Danh sách mỏ", "url": "./#/list" },
+    { "name": "Bản đồ", "url": "./#/map" },
+    { "name": "Giấy phép, thời hạn", "url": "./#/license" }
+  ]
+}
