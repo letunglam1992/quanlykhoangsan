@@ -79,3 +79,7 @@ textarea.coords{width:100%; min-height:220px; font:12.5px/1.5 ui-monospace,Conso
 .dc-list{margin:10px 0; font-size:12.5px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:8px 12px;}
 .dc-list summary{cursor:pointer; font-weight:600;}
 .dc-list ul{margin:6px 0 0; padding-left:18px; max-height:180px; overflow-y:auto;}
+
+/* Logo phần mềm (cùng hình biểu tượng cài đặt assets/icon.svg) */
+.brand-badge{color:#fff; cursor:pointer;}
+.side-logo .ic, .brand-badge .ic, .about-mark .ic{stroke-width:2.1;}

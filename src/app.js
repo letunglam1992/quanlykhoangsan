@@ -938,7 +938,7 @@ function openAboutModal(){
         </div>
         <div style="padding:6px 20px 18px;">
           <div class="about-head">
-            <div class="about-mark">${icon("i-pickaxe")}</div>
+            <div class="about-mark">${icon("i-app")}</div>
             <div><div class="about-name">Phần mềm quản lý mỏ khoáng sản tỉnh Sơn La</div>
               <div class="about-sub">Hỗ trợ theo dõi khu vực mỏ, ranh giới trên bản đồ, giấy phép và thời hạn khai thác.</div></div>
           </div>
