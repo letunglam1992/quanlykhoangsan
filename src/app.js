@@ -35,7 +35,7 @@ function download(name, data, type){
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 const slug = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }; // theo giờ máy, không theo UTC
 
 const libState = {};
 function loadLib(name){
@@ -123,7 +123,8 @@ function hanGiayPhep(m){
 const getOverlaps = () => OVERLAPS || (OVERLAPS = K.findOverlaps(DB.mines));
 
 // ---------------- Bộ lọc dùng chung (danh sách + bản đồ) ----------------
-const F0 = () => ({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false, han:"" });
+const F0 = () => ({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false, han:"", pa:false });
+const thuocPhuongAn = m => !["5H", "5M", "IV"].includes(m.pl); // PL 5A–5L, trừ 5H
 let F = Object.assign(F0(), lsGet(LS_FILTER, {}));
 function saveF(){ lsSet(LS_FILTER, F); }
 const fold = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
@@ -137,6 +138,7 @@ function applyFilter(list){
     if(F.tt === "Chưa cập nhật"){ if(tdOf(m).tinhTrang || m.pl === "5H") return false; }
     else if(F.tt && tinhTrang(m) !== F.tt) return false;
     if(F.cb && !m.canhBao.length) return false;
+    if(F.pa && !thuocPhuongAn(m)) return false;
     if(F.han){ const d = hanGiayPhep(m); if(d == null || (F.han === "het" ? d >= 0 : (d < 0 || d > HAN_SAP))) return false; }
     if(q && !fold(m.id + " " + m.ten + " " + m.xaText + " " + m.xa.join(" ") + " " + (m.xaBanDo || []).join(" ") + " " + m.loai + " " + m.ghiChu + " " + (tdOf(m).toChuc || "") + " " + (tdOf(m).giayPhep || "")).includes(q)) return false;
     return true;
@@ -155,7 +157,7 @@ function filterSelects(){
     <select data-f="tt" aria-label="Lọc theo tình trạng">${optHtml(["Chưa cập nhật"].concat(uniq(DB.mines.map(tinhTrang)).filter(x => x !== "Chưa cập nhật")), F.tt, "Tất cả tình trạng")}</select>
     <label class="chk-inline"><input type="checkbox" data-f="cb"${F.cb ? " checked" : ""}> Có cảnh báo</label>`;
 }
-const F_LABEL = { pl: v => "Phụ lục " + v, loai: v => v, xa: v => v, sec: v => v, tt: v => v === "Chưa cập nhật" ? "Chưa cập nhật theo dõi" : v, cb: () => "Có cảnh báo dữ liệu", q: v => "Tìm: “" + v + "”", han: v => v === "het" ? "Giấy phép đã hết hạn" : "Giấy phép sắp hết hạn" };
+const F_LABEL = { pl: v => "Phụ lục " + v, loai: v => v, xa: v => v, sec: v => v, tt: v => v === "Chưa cập nhật" ? "Chưa cập nhật theo dõi" : v, cb: () => "Có cảnh báo dữ liệu", pa: () => "Phương án thăm dò, khai thác (PL 5A–5L, trừ 5H)", q: v => "Tìm: “" + v + "”", han: v => v === "het" ? "Giấy phép đã hết hạn" : "Giấy phép sắp hết hạn" };
 function chipsHtml(){
   const ch = Object.keys(F0()).filter(k => F[k]).map(k => `<span class="filter-chip">${esc(F_LABEL[k](F[k]))}<button type="button" data-chip="${k}" aria-label="Bỏ lọc">✕</button></span>`);
   return ch.join("") + (ch.length > 1 ? `<button type="button" class="btn small" data-f-reset>Bỏ tất cả bộ lọc</button>` : "");
@@ -245,7 +247,7 @@ function funnelHtml(rows, attr){
 function renderOverview(){
   const M = DB.mines, el = $("#view-overview");
   const vung = M.filter(m => m.kieu === "vung"), diem = M.filter(m => m.kieu === "diem"), khong = M.filter(m => m.kieu === "khong");
-  const quyHoach = M.filter(m => !["5H", "5M", "IV"].includes(m.pl));
+  const quyHoach = M.filter(thuocPhuongAn);
   const loiToaDo = M.filter(m => m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat"));
   const canhBao = M.filter(m => m.canhBao.length);
   const ov = getOverlaps().filter(p => DB.byId[p[0]].pl !== "5H" && DB.byId[p[1]].pl !== "5H");
@@ -278,7 +280,9 @@ function renderOverview(){
       <div class="q-main"><div class="q-title"><span class="q-kind">${m.pl}</span>${esc(m.ten)}</div><div class="q-sub">${esc([tdOf(m).toChuc, tdOf(m).giayPhep].filter(Boolean).join(" · ") || m.loai)}</div></div>
       <span class="due-pill ${d < 0 ? "late" : "soon"}">${d < 0 ? "Quá " + (-d) + " ngày" : "Còn " + d + " ngày"} · ${fmtDate(tdOf(m).thoiHan)}</span></div>`; };
 
-  const ttGroups = groupBy(M, tinhTrang);
+  // Tình trạng theo dõi: đã nhập thì lấy đã nhập; chưa nhập thì "Chưa cập nhật" (cùng tiêu chí với thẻ chỉ số), PL 5H là đưa ra khỏi quy hoạch
+  const ttTheoDoi = m => tdOf(m).tinhTrang || (m.pl === "5H" ? "Đưa ra khỏi quy hoạch" : "Chưa cập nhật");
+  const ttGroups = groupBy(M, ttTheoDoi);
   const ttRows = Object.keys(ttGroups).sort((a, b) => ttGroups[b].length - ttGroups[a].length);
   const ttColor = t => ({ xong:"var(--st-done)", dang:"var(--st-warn)", trehan:"var(--st-late)", chua:"var(--st-none)" })[ttClass(t)];
 
@@ -328,7 +332,7 @@ function renderOverview(){
         <div class="card-row"><div><h3 class="card-title">Theo phụ lục của Biểu</h3><p class="card-sub">Bấm 1 dòng để xem các khu vực mỏ.</p></div>
           <div class="seg" role="group" aria-label="Chỉ tiêu"><button type="button" data-metric="count" class="${ovMetric === "count" ? "on" : ""}">Số mỏ</button><button type="button" data-metric="dt" class="${ovMetric === "dt" ? "on" : ""}">Diện tích</button></div></div>
         ${funnelHtml(DB.phuLuc.map(p => { const l = M.filter(m => m.pl === p.code); return { label: p.code + " — " + p.ten, n: l.length, dt: sumDt(l), go:{ pl: p.code } }; }), "data-go")}
-        <div class="status-strip" title="Tình trạng quản lý">${ttRows.map(t => `<span style="flex:${ttGroups[t].length}; background:${ttColor(t)};" title="${esc(t)}: ${ttGroups[t].length}"></span>`).join("")}</div>
+        <div class="status-strip" title="Tình trạng theo dõi quản lý (đã nhập trong chi tiết mỏ)">${ttRows.map(t => `<span style="flex:${ttGroups[t].length}; background:${ttColor(t)};" title="${esc(t)}: ${ttGroups[t].length}"></span>`).join("")}</div>
         <div class="status-legend">${ttRows.slice(0, 6).map(t => `<span><i style="background:${ttColor(t)}"></i>${esc(t)}: <strong>${ttGroups[t].length}</strong></span>`).join("")}</div>
       </div>
       <div class="card">
@@ -355,7 +359,7 @@ function renderOverview(){
 }
 function overviewAction(a){
   if(a === "list") return goList({});
-  if(a === "quyhoach") return goList({ sec:"Đã có trong QH tỉnh" });
+  if(a === "quyhoach") return goList({ pa:true });
   if(a === "chuatt") return goList({ tt:"Chưa cập nhật" });
   if(a.startsWith("lic:")){ licTab = a.slice(4) === "all" ? "sap" : a.slice(4); return show("license"); }
   show(a);
@@ -539,6 +543,7 @@ function openDetail(id, tab){
     const v = {}; $$("#d-form [name]").forEach(i => { if(i.value.trim()) v[i.name] = i.value.trim(); });
     if(v.ngayCap && v.thoiHan && v.thoiHan < v.ngayCap){ setTab("theodoi"); toast("Thời hạn đến phải sau ngày cấp", true); return; }
     v.capNhat = new Date().toLocaleString("vi-VN");
+    v.ten = m.ten; v.pl = m.pl; if(m.tam) v.tam = [+m.tam[0].toFixed(6), +m.tam[1].toFixed(6)]; // để nhận lại đúng mỏ khi Biểu đánh số lại
     TD[m.id] = v; lsSet(LS_TD, TD); toast("Đã lưu theo dõi mỏ"); updateLicenseCount(); openDetail(id); if(current !== "map") render();
   };
   $(".modal.drawer", root).focus();
@@ -816,7 +821,8 @@ function renderData(){
     <div id="d-preview"></div>
   </div>
   <div class="card"><h3 class="card-title">Theo dõi quản lý</h3>
-    <p class="card-sub"><strong>${Object.keys(TD).length}</strong> mỏ đã có thông tin theo dõi (lưu ở bộ nhớ trình duyệt này). Sao lưu định kỳ ra tệp JSON; khôi phục trên máy khác bằng nút “Khôi phục”.</p>
+    <p class="card-sub"><strong>${Object.keys(TD).filter(k => !k.startsWith("__")).length}</strong> mỏ đã có thông tin theo dõi (lưu ở bộ nhớ trình duyệt này). Sao lưu định kỳ ra tệp JSON; khôi phục trên máy khác bằng nút “Khôi phục”.</p>
+    ${Object.keys(TD).some(k => k.startsWith("__mat__/")) ? `<div class="inline-warn">${Object.keys(TD).filter(k => k.startsWith("__mat__/")).length} mỏ có thông tin theo dõi không còn trong Biểu đang dùng (đã tách riêng): ${Object.keys(TD).filter(k => k.startsWith("__mat__/")).map(k => esc(k.slice(8) + " " + (TD[k].ten || ""))).slice(0, 10).join("; ")} — xem đủ trong bản sao lưu JSON.</div>` : ""}
     <div class="toolbar"><button class="btn" id="d-bak">Xuất sao lưu (JSON)</button><button class="btn" id="d-res">Khôi phục từ sao lưu…</button></div>
     <h3 class="card-title" style="margin-top:18px">Xuất toàn bộ</h3>
     <div class="toolbar"><button class="btn primary" id="d-kmz">KMZ toàn bộ mỏ</button><button class="btn" id="d-kmz-loai">KMZ nhóm theo loại</button><button class="btn" id="d-xlsx">Excel danh mục + tọa độ</button></div>
@@ -839,23 +845,57 @@ function restoreTD(f){
     Object.assign(TD, j.data); lsSet(LS_TD, TD); toast("Đã khôi phục " + n + " mỏ"); updateLicenseCount(); render();
   }).catch(err => toast(err.message, true));
 }
+// Đối chiếu thông tin theo dõi với Biểu mới: không dựa riêng vào mã (phụ lục-mục-thứ tự) vì Biểu có thể đánh số lại.
+// Mỏ khớp khi cùng tên (bỏ dấu, chữ hoa) hoặc tâm cách nhau < 100 m cùng loại khoáng sản.
+function khoiTheoDoi(id){ const t = TD[id] || {}, m = DB.byId[id]; return { ten: t.ten || (m && m.ten) || "", pl: t.pl || (m && m.pl) || "", tam: t.tam || (m && m.tam) || null, loai: m ? m.loai : "" }; }
+function khoangCachM(a, b){ const dy = (a[0] - b[0]) * 111320, dx = (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180); return Math.hypot(dx, dy); }
+function doiChieuTheoDoi(newMines){
+  const byId = {}; newMines.forEach(m => byId[m.id] = m);
+  const giu = [], chuyen = [], mat = [], daDung = new Set();
+  const khop = (k, m) => fold(k.ten) === fold(m.ten) || (k.tam && m.tam && khoangCachM(k.tam, m.tam) < 100 && (!k.loai || k.loai === m.loai));
+  Object.keys(TD).filter(id => !id.startsWith("__")).forEach(id => {
+    const k = khoiTheoDoi(id), m = byId[id];
+    if(m && khop(k, m)){ giu.push(id); daDung.add(id); }
+  });
+  Object.keys(TD).filter(id => !id.startsWith("__") && !giu.includes(id)).forEach(id => {
+    const k = khoiTheoDoi(id);
+    const cands = newMines.filter(m => !daDung.has(m.id) && fold(m.ten) === fold(k.ten));
+    const c = cands.length === 1 ? cands[0] : (cands.length ? null : (k.tam ? newMines.filter(m => !daDung.has(m.id) && m.tam && khoangCachM(k.tam, m.tam) < 100 && (!k.loai || k.loai === m.loai)) : []).sort((x, y) => khoangCachM(k.tam, x.tam) - khoangCachM(k.tam, y.tam))[0]);
+    if(c){ chuyen.push([id, c.id, k.ten]); daDung.add(c.id); } else mat.push([id, k.ten]);
+  });
+  return { giu, chuyen, mat };
+}
 function importExcel(file){
   withXlsx(() => file.arrayBuffer().then(buf => {
     const wb = XLSX.read(buf, { type: "array" });
     const raw = { nguon: file.name, ngay: today(), sheets: wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true }) })) };
     const r = K.parseWorkbook(raw.sheets);
-    const lost = Object.keys(TD).filter(id => !r.mines.some(m => m.id === id));
+    const dc = doiChieuTheoDoi(r.mines);
     if(current !== "data") show("data");
     $("#d-preview").innerHTML = `<div class="inline-warn" style="margin-top:12px">Đọc được <strong>${r.mines.length}</strong> khu vực mỏ/điểm từ ${r.phuLuc.length} phụ lục: ${r.phuLuc.map(p => p.code + " (" + p.soMo + ")").join(", ")}.
       ${r.issues.length ? "<br>Bỏ qua: " + r.issues.map(i => esc(i.sheet)).join(", ") : ""}
-      ${lost.length ? `<br><strong>${lost.length} mỏ đang có thông tin theo dõi không còn mã tương ứng</strong> (${lost.slice(0, 8).join(", ")}${lost.length > 8 ? "..." : ""}) — thông tin vẫn giữ trong bản sao lưu.` : ""}</div>
+      ${dc.giu.length + dc.chuyen.length + dc.mat.length ? `<br>Thông tin theo dõi: <strong>${dc.giu.length}</strong> mỏ giữ nguyên mã${dc.chuyen.length ? `, <strong>${dc.chuyen.length}</strong> mỏ đổi mã (nhận lại theo tên/vị trí)` : ""}${dc.mat.length ? `, <strong>${dc.mat.length}</strong> mỏ không tìm thấy trong Biểu mới` : ""}.` : ""}</div>
+      ${dc.chuyen.length ? `<details class="dc-list" open><summary>Mỏ đổi mã — thông tin theo dõi sẽ chuyển theo (${dc.chuyen.length})</summary><ul>${dc.chuyen.map(c => `<li>${esc(c[0])} → <strong>${esc(c[1])}</strong> · ${esc(c[2])}</li>`).join("")}</ul></details>` : ""}
+      ${dc.mat.length ? `<details class="dc-list" open><summary>Không tìm thấy trong Biểu mới (${dc.mat.length}) — thông tin được tách riêng, không gắn vào mỏ nào</summary><ul>${dc.mat.map(c => `<li>${esc(c[0])} · ${esc(c[1])}</li>`).join("")}</ul></details>` : ""}
+      <p class="muted" style="font-size:12px">Khi bấm “Dùng Biểu này”, phần mềm tự tải về bản sao lưu thông tin theo dõi hiện có (JSON) trước khi áp dụng.</p>
       <button class="btn primary" id="d-apply">Dùng Biểu này</button>`;
-    $("#d-apply").onclick = () => { if(!lsSet(LS_RAW, raw)) return; RAW = raw; loadDb(); toast("Đã cập nhật dữ liệu từ " + file.name); renderData(); };
+    $("#d-apply").onclick = () => {
+      if(Object.keys(TD).length) backupTD();
+      const moi = {};
+      dc.giu.forEach(id => moi[id] = TD[id]);
+      dc.chuyen.forEach(([cu, nw]) => moi[nw] = Object.assign({}, TD[cu], { maCu: cu }));
+      dc.mat.forEach(([id]) => moi["__mat__/" + id] = Object.assign({}, TD[id], { maCu: id }));
+      Object.keys(TD).filter(id => id.startsWith("__")).forEach(id => moi[id] = TD[id]);
+      if(!lsSet(LS_RAW, raw)) return;
+      TD = moi; lsSet(LS_TD, TD); RAW = raw; loadDb();
+      toast("Đã cập nhật dữ liệu từ " + file.name + (dc.chuyen.length ? " — chuyển theo dõi " + dc.chuyen.length + " mỏ đổi mã" : ""));
+      renderData();
+    };
   }).catch(e => toast("Không đọc được tệp Excel: " + e.message, true)));
 }
 
 // ---------------- Khởi động ----------------
-window.openDetail = openDetail; window.exportKmz = exportKmz; window.renderMap = renderMap; window.DB_ = () => DB;
+window.openDetail = openDetail; window.exportKmz = exportKmz; window.renderMap = renderMap; window.DB_ = () => DB; window.KS_TEST = { doiChieuTheoDoi, today, setTD: t => { TD = t; } };
 function wireShell(){
   $$(".tab-btn[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
   $$(".home-logo").forEach(b => b.onclick = () => show("overview"));
