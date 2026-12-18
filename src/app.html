@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quản lý mỏ khoáng sản — tỉnh Sơn La</title>
+<style>/*@@CSS*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">⛏</div>
+    <div>
+      <h1>Quản lý mỏ khoáng sản tỉnh Sơn La</h1>
+      <div class="sub" id="nguon-du-lieu"></div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-view="overview">Tổng quan</button>
+    <button data-view="list">Danh sách mỏ</button>
+    <button data-view="map">Bản đồ</button>
+    <button data-view="review">Rà soát dữ liệu</button>
+    <button data-view="tool">Tạo KMZ từ tọa độ</button>
+    <button data-view="data">Dữ liệu</button>
+  </nav>
+</header>
+<main>
+  <section id="view-overview" class="view"></section>
+  <section id="view-list" class="view"></section>
+  <section id="view-map" class="view"></section>
+  <section id="view-review" class="view"></section>
+  <section id="view-tool" class="view"></section>
+  <section id="view-data" class="view"></section>
+</main>
+<aside id="drawer" class="drawer" aria-hidden="true"><div class="drawer-body" id="drawer-body"></div></aside>
+<div id="drawer-mask" class="drawer-mask"></div>
+<div id="toast" class="toast" role="status"></div>
+<script>/*@@CORE*/</script>
+<script>/*@@DATA*/</script>
+<script>/*@@XA*/</script>
+<script>/*@@APP*/</script>
+</body>
+</html>
