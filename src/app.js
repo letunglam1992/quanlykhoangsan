@@ -56,6 +56,11 @@ let OVERLAPS = null;
 const COLORS = {};
 
 const XA_LIST = (typeof XA_BOUNDARY !== "undefined" ? XA_BOUNDARY.features : []).map(f => ({ ten: f.properties.ten, key: normName(f.properties.ten), f }));
+function xaChuan(x){
+  const k = normName(String(x || "").replace(/^\s*\d+\s*[.)]\s*/, ""));
+  const z = XA_LIST.find(z => z.key === k) || XA_LIST.find(z => z.key.replace(/^(xa|phuong) /, "") === k.replace(/^(xa|phuong) /, ""));
+  return z ? z.ten : null;
+}
 function ringContains(ring, lon, lat){
   let inside = false;
   for(let i = 0, j = ring.length - 1; i < ring.length; j = i++){
@@ -119,7 +124,7 @@ function applyFilter(list){
   return list.filter(m => {
     if(F.pl && m.pl !== F.pl) return false;
     if(F.loai && m.loai !== F.loai) return false;
-    if(F.xa && !m.xa.concat(m.xaBanDo || []).some(x => normName(x) === normName(F.xa))) return false;
+    if(F.xa && !m.xa.concat(m.xaBanDo || []).some(x => xaChuan(x) === F.xa)) return false;
     if(F.sec && m.secKind !== F.sec) return false;
     if(F.tt && tinhTrang(m) !== F.tt) return false;
     if(F.cb && !m.canhBao.length) return false;
@@ -129,8 +134,8 @@ function applyFilter(list){
 }
 function uniq(arr){ return Array.from(new Set(arr.filter(Boolean))).sort((a, b) => a.localeCompare(b, "vi")); }
 function filterHtml(){
-  const opt = (vals, cur, all) => `<option value="">${all}</option>` + vals.map(v => `<option value="${esc(v[0] || v)}"${(v[0] || v) === cur ? " selected" : ""}>${esc(v[1] || v)}</option>`).join("");
-  const xas = uniq(DB.mines.flatMap(m => m.xa.concat(m.xaBanDo || [])).map(x => { const k = XA_LIST.find(z => z.key === normName(x)); return k ? k.ten : x; }));
+  const opt = (vals, cur, all) => `<option value="">${all}</option>` + vals.map(v => { const k = Array.isArray(v) ? v[0] : v, t = Array.isArray(v) ? v[1] : v; return `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(t)}</option>`; }).join("");
+  const xas = uniq(DB.mines.flatMap(m => m.xa.concat(m.xaBanDo || [])).map(xaChuan));
   return `<div class="filters">
     <label>Tìm kiếm<input type="search" data-f="q" value="${esc(F.q)}" placeholder="Tên mỏ, xã, tổ chức, số giấy phép..."></label>
     <label>Phụ lục<select data-f="pl">${opt(DB.phuLuc.map(p => [p.code, p.code + " — " + p.ten]), F.pl, "Tất cả phụ lục")}</select></label>
