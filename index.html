@@ -1303,8 +1303,10 @@ textarea.coords{width:100%; min-height:220px; font:12.5px/1.5 ui-monospace,Conso
     <div class="side-label">Công cụ</div>
     <button type="button" class="tab-btn side-nav" data-view="tool" title="Tạo KMZ từ tọa độ"><svg class="ic"><use href="#i-crosshair"/></svg><span class="side-text">Tạo KMZ từ tọa độ</span></button>
     <button type="button" class="tab-btn side-nav" data-view="data" title="Dữ liệu, sao lưu"><svg class="ic"><use href="#i-sheet"/></svg><span class="side-text">Dữ liệu, sao lưu</span></button>
+    <button type="button" class="side-nav" id="side-about-nav" title="Giới thiệu, bản quyền"><svg class="ic"><use href="#i-info"/></svg><span class="side-text">Giới thiệu, bản quyền</span></button>
   </nav>
-  <div class="side-foot"><span class="side-text side-src" id="side-src"></span></div>
+  <div class="side-foot"><span class="side-text side-src" id="side-src"></span>
+    <button type="button" id="side-about" class="side-about" title="Giới thiệu, bản quyền">© 2026 Lê Tùng Lâm · Giới thiệu</button></div>
 </aside>
 <div class="side-backdrop" id="side-backdrop" hidden></div>
 <button type="button" class="side-toggle" id="side-toggle" aria-label="Mở menu điều hướng" aria-controls="side-nav" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
@@ -1343,6 +1345,8 @@ textarea.coords{width:100%; min-height:220px; font:12.5px/1.5 ui-monospace,Conso
             <div class="menu-label">Theo dõi quản lý</div>
             <button type="button" role="menuitem" data-menu="backup"><svg class="ic"><use href="#i-download"/></svg>Xuất sao lưu (JSON)</button>
             <button type="button" role="menuitem" data-menu="restore"><svg class="ic"><use href="#i-history"/></svg>Khôi phục từ sao lưu…</button>
+            <div class="menu-sep"></div>
+            <button type="button" role="menuitem" data-menu="about"><svg class="ic"><use href="#i-info"/></svg>Giới thiệu, bản quyền</button>
           </div>
         </div>
       </div>
@@ -1361,6 +1365,7 @@ textarea.coords{width:100%; min-height:220px; font:12.5px/1.5 ui-monospace,Conso
   <div class="view" id="view-data"></div>
 </main>
 <div id="modal-root"></div>
+<div id="confirm-root"></div>
 <div id="toast-root" role="status" aria-live="polite"></div>
 <input type="file" id="restore-input" accept=".json" hidden>
 <script>/* ks-core.js — lõi xử lý dữ liệu mỏ khoáng sản (dùng chung trình duyệt + Node).
@@ -2804,11 +2809,52 @@ function wireShell(){
   mb.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; mb.setAttribute("aria-expanded", String(!menu.hidden)); };
   document.addEventListener("click", e => { if(!menu.hidden && !menu.contains(e.target)){ menu.hidden = true; mb.setAttribute("aria-expanded", "false"); } });
   $$("[data-menu]", menu).forEach(b => b.onclick = () => { menu.hidden = true;
-    ({ import: () => { show("data"); $("#d-file").click(); }, excel: () => exportExcel(DB.mines), "kmz-loai": exportKmzLoai, backup: backupTD, restore: () => $("#restore-input").click() })[b.dataset.menu](); });
+    ({ import: () => { show("data"); $("#d-file").click(); }, excel: () => exportExcel(DB.mines), "kmz-loai": exportKmzLoai, backup: backupTD, about: openAboutModal, restore: () => $("#restore-input").click() })[b.dataset.menu](); });
   $("#restore-input").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if(f) restoreTD(f); };
+  $("#side-about").onclick = openAboutModal; $("#side-about-nav").onclick = () => { setSideOpen(false); openAboutModal(); };
   $("#btn-kmz-all").onclick = () => exportKmz(DB.mines, "mo-khoang-san-son-la-" + today());
   window.addEventListener("hashchange", () => { const v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if(v && v !== current) show(v); });
 }
+// ---------------- Giới thiệu, bản quyền (cùng mẫu phần mềm theo dõi dự án đầu tư) ----------------
+// Hộp giới thiệu tác giả, bản quyền — không phải cơ chế khóa giấy phép.
+const APP_VERSION = ["1.0", "18/12/2026"];
+function openAboutModal(){
+  const root = $("#confirm-root");
+  root.innerHTML = `
+    <div class="overlay" id="about-overlay" style="z-index:210;">
+      <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="about-title" style="max-width:650px;width:min(94vw,650px);text-align:left;max-height:90vh;overflow-y:auto;padding:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);">
+          <h3 id="about-title" style="margin:0;">Giới thiệu, bản quyền</h3>
+          <button class="btn small" id="about-x" type="button" aria-label="Đóng hộp giới thiệu" style="border:0;background:none;">✕</button>
+        </div>
+        <div style="padding:6px 20px 18px;">
+          <div class="about-head">
+            <div class="about-mark">${icon("i-pickaxe")}</div>
+            <div><div class="about-name">Phần mềm quản lý mỏ khoáng sản tỉnh Sơn La</div>
+              <div class="about-sub">Hỗ trợ theo dõi khu vực mỏ, ranh giới trên bản đồ, giấy phép và thời hạn khai thác.</div></div>
+          </div>
+          <dl class="about-grid">
+            <dt>Phiên bản</dt><dd><b>${APP_VERSION[0]}</b> · bản cập nhật ngày ${APP_VERSION[1]}</dd>
+            <dt>Tác giả, bản quyền</dt><dd><b>Lê Tùng Lâm</b> – Sở Nông nghiệp và Môi trường tỉnh Sơn La</dd>
+            <dt>Liên hệ</dt><dd>Điện thoại: <a href="tel:0987559092"><b>0987559092</b></a></dd>
+            <dt>Mục đích sử dụng</dt><dd>Theo dõi, tổng hợp và hỗ trợ quản lý các khu vực mỏ, điểm khoáng sản trên địa bàn tỉnh Sơn La.</dd>
+          </dl>
+          <p class="about-note about-copyright"><b>© 2026 Lê Tùng Lâm. All rights reserved.</b><br>Phần mềm được bảo hộ quyền tác giả. Nghiêm cấm sao chép, sửa đổi, phân phối, dịch ngược hoặc khai thác thương mại khi chưa được chủ sở hữu cho phép.</p>
+          <p class="about-note">Nội dung và số liệu trong phần mềm cần được kiểm tra với hồ sơ, văn bản gốc trước khi sử dụng chính thức. Ranh giới mỏ vẽ từ tọa độ VN-2000 của Biểu quy hoạch, địa giới 75 xã, phường chỉ để hiển thị và đối chiếu vị trí, không thay thế hồ sơ địa giới hành chính chính thức. Thông tin theo dõi quản lý được lưu trên trình duyệt của thiết bị đang dùng.</p>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border);">
+          <button class="btn primary" id="about-close" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>`;
+  const close = () => { root.innerHTML = ""; };
+  $("#about-x").onclick = close; $("#about-close").onclick = close;
+  const ovl = $("#about-overlay"); let down = false;
+  ovl.addEventListener("mousedown", e => down = e.target === ovl); ovl.addEventListener("click", e => { if(e.target === ovl && down) close(); });
+  ovl.addEventListener("keydown", e => { if(e.key === "Escape"){ e.stopPropagation(); close(); } });
+  $("#about-x").focus();
+}
+
 // ---------------- Ô tìm kiếm: gợi ý tên mỏ, xã, loại khoáng sản khi gõ ----------------
 function suggestItems(q){
   const f = fold(q); if(f.length < 2) return [];

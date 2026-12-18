@@ -87,8 +87,10 @@
     <div class="side-label">Công cụ</div>
     <button type="button" class="tab-btn side-nav" data-view="tool" title="Tạo KMZ từ tọa độ"><svg class="ic"><use href="#i-crosshair"/></svg><span class="side-text">Tạo KMZ từ tọa độ</span></button>
     <button type="button" class="tab-btn side-nav" data-view="data" title="Dữ liệu, sao lưu"><svg class="ic"><use href="#i-sheet"/></svg><span class="side-text">Dữ liệu, sao lưu</span></button>
+    <button type="button" class="side-nav" id="side-about-nav" title="Giới thiệu, bản quyền"><svg class="ic"><use href="#i-info"/></svg><span class="side-text">Giới thiệu, bản quyền</span></button>
   </nav>
-  <div class="side-foot"><span class="side-text side-src" id="side-src"></span></div>
+  <div class="side-foot"><span class="side-text side-src" id="side-src"></span>
+    <button type="button" id="side-about" class="side-about" title="Giới thiệu, bản quyền">© 2026 Lê Tùng Lâm · Giới thiệu</button></div>
 </aside>
 <div class="side-backdrop" id="side-backdrop" hidden></div>
 <button type="button" class="side-toggle" id="side-toggle" aria-label="Mở menu điều hướng" aria-controls="side-nav" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
@@ -127,6 +129,8 @@
             <div class="menu-label">Theo dõi quản lý</div>
             <button type="button" role="menuitem" data-menu="backup"><svg class="ic"><use href="#i-download"/></svg>Xuất sao lưu (JSON)</button>
             <button type="button" role="menuitem" data-menu="restore"><svg class="ic"><use href="#i-history"/></svg>Khôi phục từ sao lưu…</button>
+            <div class="menu-sep"></div>
+            <button type="button" role="menuitem" data-menu="about"><svg class="ic"><use href="#i-info"/></svg>Giới thiệu, bản quyền</button>
           </div>
         </div>
       </div>
@@ -145,6 +149,7 @@
   <div class="view" id="view-data"></div>
 </main>
 <div id="modal-root"></div>
+<div id="confirm-root"></div>
 <div id="toast-root" role="status" aria-live="polite"></div>
 <input type="file" id="restore-input" accept=".json" hidden>
 <script>/*@@CORE*/</script>
