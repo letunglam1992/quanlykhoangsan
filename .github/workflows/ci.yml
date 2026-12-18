@@ -10,3 +10,15 @@ jobs:
       - run: node --test tests/*.test.js
       - name: index.html và kmz/ khớp nguồn
         run: python3 build.py && git diff --exit-code -- index.html
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Cài Playwright + Leaflet, SheetJS (ngoài repo, thay CDN)
+        run: |
+          npm install --no-save --prefix /tmp/e2e playwright@1.63.0 leaflet@1.9.4 xlsx@0.18.5
+          /tmp/e2e/node_modules/.bin/playwright install --with-deps chromium
+      - name: Kiểm thử trình duyệt (danh sách, chi tiết, bản đồ, tìm điểm, đo, điện thoại)
+        run: LIB_DIR=/tmp/e2e node tests/e2e/smoke.js

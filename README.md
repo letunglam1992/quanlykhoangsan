@@ -14,7 +14,7 @@ khối "Cần chú ý", thẻ chỉ số điều hành, ngăn chi tiết bên ph
 - **Mỏ theo xã, phường**: 75 xã, phường — số mỏ, diện tích, loại khoáng sản, đã cấp phép, cảnh báo; xuất Excel.
 - **Danh sách mỏ** (bố cục tra cứu): thẻ nhóm (Tất cả · Thăm dò, khai thác · Khoanh định bảo vệ · Đánh giá tiềm năng · Đưa ra khỏi QH); cây "Danh mục tra cứu" theo phụ lục → mục / loại KS / xã, có ô tìm và số đếm; "Bộ lọc đã lưu" (localStorage `ks_saved_filters`); kết quả nhóm theo mục (mở/thu gọn) hoặc bảng liền, sắp xếp, lọc thêm, chi tiết từng mỏ
   (tọa độ VN-2000 + WGS84, diện tích Biểu và diện tích tính từ tọa độ), **theo dõi quản lý** (tình trạng, tổ chức, giấy phép, thời hạn...).
-- **Bản đồ**: ranh giới mỏ trên ảnh vệ tinh / bản đồ địa hình, địa giới 75 xã, phường; số hiệu điểm góc khi phóng to ≥ 15. Tô màu ranh giới theo loại khoáng sản hoặc tình trạng cấp phép (`ks_map_mode`).
+- **Bản đồ**: ranh giới mỏ trên ảnh vệ tinh / bản đồ địa hình, địa giới 75 xã, phường; số hiệu điểm góc khi phóng to ≥ 15. Tô màu ranh giới theo loại khoáng sản hoặc tình trạng cấp phép (`ks_map_mode`). Tiện ích nổi trên bản đồ: **Tìm theo tọa độ** (VN-2000 X/Y theo KTT chọn, hoặc WGS84; hoặc bấm lên bản đồ) → xã, phường chứa điểm, khu vực mỏ chứa điểm, 3 mỏ gần nhất và khoảng cách; **Đo khoảng cách**, **Đo diện tích** (tính trên mặt phẳng VN-2000 KTT 104°, cùng cách tính diện tích từ tọa độ của Biểu). Chú giải thu gọn được (`ks_legend_open`).
 - **Rà soát dữ liệu**: tọa độ ngoài phạm vi tỉnh (lỗi gõ số), ranh giới tự cắt, diện tích lệch Biểu > 10%, chỉ có 2 điểm,
   xã ghi trong Biểu khác vị trí tọa độ, các khu vực chồng lấn ranh giới. Xuất Excel kết quả.
 - **Tạo KMZ từ tọa độ**: dán bảng tọa độ điểm góc (bất kỳ hồ sơ nào) → xem trước, diện tích, tải KMZ/KML; đổi 1 điểm WGS84 → VN-2000.
@@ -31,6 +31,7 @@ KMZ là tệp zip chứa `doc.kml`, tọa độ kinh độ,vĩ độ WGS84; mở
 python3 build.py duong-dan/Bieu_QH.xlsx   # đọc Excel -> data-bieu-qh.js, ghép index.html, xuất kmz/
 python3 build.py                          # chỉ ghép lại index.html + kmz/ từ data-bieu-qh.js hiện có
 node --test tests/*.test.js
+LIB_DIR=<thư mục có node_modules/playwright, leaflet, xlsx> node tests/e2e/smoke.js   # e2e trình duyệt (CI job e2e)
 ```
 Hoặc nhập Biểu mới ngay trong ứng dụng (tab **Dữ liệu** → chọn tệp .xlsx; lưu trên trình duyệt đó).
 

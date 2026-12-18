@@ -659,6 +659,7 @@ function openDetail(id, tab){
 // ---------------- Bản đồ ----------------
 let MAP = null, mineLayer = null, xaLayer = null, vxLayer = null, focusId = null, layerById = {};
 const hiddenLoai = new Set(), hiddenTT = new Set();
+let legendOpen = lsGet("ks_legend_open", false);
 let mapMode = lsGet("ks_map_mode", "loai"); // tô màu ranh giới: "loai" (loại khoáng sản) | "tt" (tình trạng cấp phép)
 const TT_COLORS = { "Chưa cập nhật": "#9aa3ad", "Chưa cấp phép": "#64748b", "Đang lập hồ sơ đấu giá": "#f2b632", "Đã đấu giá quyền khai thác": "#f97316",
   "Đã cấp phép thăm dò": "#38bdf8", "Đã cấp phép khai thác": "#16a34a", "Tạm dừng khai thác": "#a855f7", "Đã đóng cửa mỏ": "#7c2d12",
@@ -678,7 +679,13 @@ function renderMap(){
       <div class="toolbar map-toolbar" id="map-toolbar"></div>
       <div class="chip-row" id="map-chips"></div>
       <div class="map-legend" id="map-legend"></div>
-      <div id="map-canvas"></div>
+      <div class="map-tool-panel" id="map-tool-panel" hidden></div>
+      <div class="map-wrap"><div id="map-canvas"></div>
+      <div class="map-tools map-float" role="group" aria-label="Tiện ích bản đồ">
+        <button type="button" class="btn" data-tool="find">${icon("i-crosshair", "ic-sm")} Tìm theo tọa độ</button>
+        <button type="button" class="btn" data-tool="dist">${icon("i-ruler", "ic-sm")} Đo khoảng cách</button>
+        <button type="button" class="btn" data-tool="area">${icon("i-hexagon", "ic-sm")} Đo diện tích</button></div>
+      </div>
       <div id="map-note" class="muted" style="font-size:12px; margin-top:8px"></div></div>`;
     MAP = L.map("map-canvas").setView([21.2, 104.0], 9);
     const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
@@ -695,6 +702,7 @@ function renderMap(){
     L.control.scale({ imperial: false }).addTo(MAP);
     vxLayer = L.layerGroup().addTo(MAP);
     MAP.on("zoomend moveend", drawVertexLabels);
+    wireMapTools();
   } else setTimeout(() => MAP.invalidateSize(), 50);
   drawMines();
 }
@@ -713,12 +721,15 @@ function drawMines(){
     <button class="btn" id="m-fit">Thu phóng vừa</button><button class="btn primary" id="m-kmz">Tải KMZ đang hiển thị</button>`;
   $("#map-chips").innerHTML = chipsHtml();
   $("#map-legend").innerHTML = `<div class="seg" role="group" aria-label="Tô màu ranh giới theo"><button type="button" data-mode="loai" class="${mapMode === "loai" ? "on" : ""}">Loại khoáng sản</button><button type="button" data-mode="tt" class="${mapMode === "tt" ? "on" : ""}">Tình trạng cấp phép</button></div>
-    <span class="muted">Bấm để ẩn/hiện:</span>` + loais.map(l => `<label class="legend-item${hid.has(l) ? " off" : ""}"><input type="checkbox" data-loai="${esc(l)}"${hid.has(l) ? "" : " checked"}><span class="dot" style="background:${keyColor(l)}"></span>${esc(l)} <span class="muted">${demKey[l]}</span></label>`).join("");
+    <button type="button" class="btn small" id="m-leg" aria-expanded="${legendOpen}">${icon(legendOpen ? "i-chevron-down" : "i-chevron-right", "ic-sm")} Chú giải (${loais.length}${hid.size ? ", ẩn " + loais.filter(l => hid.has(l)).length : ""})</button>
+    ${legendOpen ? '<span class="muted">Bấm để ẩn/hiện:</span>' : ""}` + (legendOpen ? "" : loais.filter(l => hid.has(l)).length ? `<button type="button" class="lnk btn-lnk" id="m-showall">Hiện tất cả</button>` : "") + (!legendOpen ? "" : loais.map(l => `<label class="legend-item${hid.has(l) ? " off" : ""}"><input type="checkbox" data-loai="${esc(l)}"${hid.has(l) ? "" : " checked"}><span class="dot" style="background:${keyColor(l)}"></span>${esc(l)} <span class="muted">${demKey[l]}</span></label>`).join(""));
   $("#map-note").innerHTML = `Hiển thị <strong>${fmtInt(list.length)}</strong> khu vực có tọa độ khớp bộ lọc. Phóng to từ mức 15 để hiện số hiệu điểm góc.` +
     (bad.length ? ` <span class="due late">${bad.length} khu vực có điểm tọa độ sai (ngoài tỉnh) không vẽ: ${bad.map(m => `<a href="#" class="lnk" data-open="${m.id}">${esc(maHien(m))}</a>`).join(", ")}</span>` : "");
   const pnl = $("#view-map");
   bindFilter(pnl, drawMines);
   $$("[data-loai]", pnl).forEach(c => c.onchange = () => { c.checked ? hid.delete(c.dataset.loai) : hid.add(c.dataset.loai); drawMines(); });
+  $("#m-leg").onclick = () => { legendOpen = !legendOpen; lsSet("ks_legend_open", legendOpen); drawMines(); };
+  if($("#m-showall")) $("#m-showall").onclick = () => { hid.clear(); drawMines(); };
   $$("[data-mode]", pnl).forEach(b => b.onclick = () => { mapMode = b.dataset.mode; lsSet("ks_map_mode", mapMode); drawMines(); });
   $$("[data-open]", pnl).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open, "canhbao"); });
   if(mineLayer) MAP.removeLayer(mineLayer);
@@ -733,6 +744,7 @@ function drawMines(){
     g.bindPopup(() => `<div class="map-pop"><b>${esc(m.ten)}</b><div class="muted">${esc(m.loai)} · ${esc((m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa).join("; "))}</div>
       <div>Phụ lục ${m.pl} — ${esc(m.secKind)}</div>${dtQL(m) ? `<div>Diện tích: ${fmt(dtQL(m))} ha</div>` : ""}<div>Tình trạng: ${esc(tinhTrang(m))}</div>
       <div style="margin-top:6px"><button class="btn small primary" onclick="openDetail('${m.id}')">Chi tiết</button> <button class="btn small" onclick="exportKmz([DB.byId['${m.id}']],'${m.pl}-${m.tt}')">KMZ</button></div></div>`);
+    g.off("click", g._openPopup, g); g.on("click", e => { if(!toolMode) g.openPopup(e.latlng); }); // đang đo/tìm điểm: bấm vào mỏ không mở cửa sổ, để điểm bấm rơi xuống bản đồ
     g.addTo(mineLayer); layerById[m.id] = g;
   });
   mineLayer.addTo(MAP);
@@ -753,6 +765,128 @@ function drawVertexLabels(){
       L.circleMarker([q.lat, q.lon], { radius: 3, color: "#fff", weight: 1, fillColor: "#111", fillOpacity: 1, interactive: false })
         .bindTooltip(esc(q.ten), { permanent: true, direction: "right", className: "vx", offset: [4, 0] }).addTo(vxLayer);
     }); });
+  });
+}
+
+// ---------------- Tiện ích bản đồ: tìm điểm theo tọa độ, đo khoảng cách, đo diện tích ----------------
+let toolMode = null, mtLayer = null, measurePts = [], findPt = null;
+const KTT_LIST = () => Array.from(new Set(Object.values(K.KTT).concat([104]))).sort((a, b) => a - b);
+const vnOf = (lat, lon) => K.wgs84ToVn2000(lat, lon); // [X Bắc, Y Đông] KTT 104°, múi 3° — cùng hệ với tọa độ trong Biểu
+const fmtM = m => m >= 1000 ? fmt(m / 1000, 3) + " km" : fmt(m, 1) + " m";
+const fmtA = a => fmt(a, 0) + " m² (" + fmt(a / 10000, 4) + " ha)";
+function segDist(p, a, b){ // khoảng cách điểm p tới đoạn ab, mặt phẳng {x,y}
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+/** Điểm (lat, lon) thuộc xã nào, nằm trong khu vực mỏ nào, gần mỏ nào. */
+function traDiem(lat, lon){
+  const v = vnOf(lat, lon), p = { x: v[0], y: v[1] };
+  const trong = [], gan = [];
+  DB.mines.forEach(m => {
+    if(!m.parts.length || m.canhBao.some(c => c.loai === "ngoai_tinh")) return;
+    let inside = false, d = Infinity;
+    m.parts.forEach(pt => {
+      if(pt.kieu === "vung" && pt.pts.length > 2){
+        if(ringContains(pt.pts.map(q => [q.lon, q.lat]), lon, lat)) inside = true;
+        pt.pts.forEach((q, i) => { d = Math.min(d, segDist(p, q, pt.pts[(i + 1) % pt.pts.length])); });
+      } else pt.pts.forEach(q => { d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y)); });
+    });
+    if(inside) trong.push(m); else if(isFinite(d)) gan.push({ m, d });
+  });
+  gan.sort((a, b) => a.d - b.d);
+  return { lat, lon, x: v[0], y: v[1], xa: xaAt(lat, lon), trong, gan: gan.slice(0, 3) };
+}
+function toolPanel(){
+  const el = $("#map-tool-panel"); if(!el) return;
+  $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === toolMode));
+  $("#map-canvas").classList.toggle("tool-on", !!toolMode);
+  if(!toolMode){ el.hidden = true; el.innerHTML = ""; return; }
+  el.hidden = false;
+  if(toolMode === "find"){
+    const he = $("#tf-he") ? $("#tf-he").value : "vn", ktt0 = $("#tf-ktt") ? $("#tf-ktt").value : "104", a0 = $("#tf-a") ? $("#tf-a").value : "", b0 = $("#tf-b") ? $("#tf-b").value : "";
+    el.innerHTML = `<form id="tf-form" class="tool-form">
+        <label>Hệ tọa độ <select id="tf-he"><option value="vn"${he === "vn" ? " selected" : ""}>VN-2000 (X, Y — mét)</option><option value="wgs"${he === "wgs" ? " selected" : ""}>WGS84 (vĩ độ, kinh độ)</option></select></label>
+        <label${he === "wgs" ? " hidden" : ""}>Kinh tuyến trục <select id="tf-ktt">${KTT_LIST().map(k => `<option value="${k}"${String(k) === ktt0 ? " selected" : ""}>${String(k).replace(".", ",")}°</option>`).join("")}</select></label>
+        <label>${he === "vn" ? "X (Bắc)" : "Vĩ độ"} <input id="tf-a" inputmode="decimal" value="${esc(a0)}" placeholder="${he === "vn" ? "2356109" : "21,2995"}"></label>
+        <label>${he === "vn" ? "Y (Đông)" : "Kinh độ"} <input id="tf-b" inputmode="decimal" value="${esc(b0)}" placeholder="${he === "vn" ? "500306" : "104,0048"}"></label>
+        <button class="btn primary" type="submit">${icon("i-search", "ic-sm")} Tìm</button>
+        <span class="muted">hoặc bấm vào một điểm trên bản đồ</span></form><div id="tf-res"></div>`;
+    $("#tf-he").onchange = toolPanel;
+    $("#tf-form").onsubmit = e => {
+      e.preventDefault();
+      const a = K.parseNum($("#tf-a").value), b = K.parseNum($("#tf-b").value);
+      if(!isFinite(a) || !isFinite(b) || a == null || b == null) return toast("Nhập đủ hai giá trị tọa độ", true);
+      let ll;
+      if($("#tf-he").value === "vn"){
+        if(a < 1e6 || b < 1e5) return toast("Tọa độ VN-2000 cần X khoảng 2.2xx.xxx và Y khoảng 3xx.xxx–6xx.xxx (mét)", true);
+        ll = K.vn2000ToWgs84(a, b, { lon0: Number($("#tf-ktt").value) });
+      } else {
+        if(Math.abs(a) > 90 || Math.abs(b) > 180) return toast("Vĩ độ, kinh độ không hợp lệ", true);
+        ll = [a, b];
+      }
+      datDiem(ll[0], ll[1], true);
+    };
+    if(findPt) ketQuaDiem();
+  } else {
+    const n = measurePts.length, xy = measurePts.map(q => { const v = vnOf(q[0], q[1]); return { x: v[0], y: v[1] }; });
+    let dai = 0; for(let i = 1; i < n; i++) dai += Math.hypot(xy[i].x - xy[i - 1].x, xy[i].y - xy[i - 1].y);
+    const dong = n > 2 ? Math.hypot(xy[0].x - xy[n - 1].x, xy[0].y - xy[n - 1].y) : 0;
+    el.innerHTML = `<div class="tool-form"><strong>${toolMode === "dist" ? "Đo khoảng cách" : "Đo diện tích"}</strong>
+      <span class="muted">Bấm lần lượt các điểm trên bản đồ (${n} điểm).</span>
+      ${toolMode === "dist" ? `<span class="tool-val" id="tm-val">Tổng chiều dài: <b>${fmtM(dai)}</b></span>`
+        : `<span class="tool-val" id="tm-val">${n > 2 ? `Diện tích: <b>${fmtA(K.ringArea(xy))}</b> · Chu vi: <b>${fmtM(dai + dong)}</b>` : "Cần ít nhất 3 điểm"}</span>`}
+      <span class="toolbar-spacer"></span>
+      <button class="btn small" id="tm-undo"${n ? "" : " disabled"}>${icon("i-undo", "ic-sm")} Bỏ điểm cuối</button>
+      <button class="btn small" id="tm-clear"${n ? "" : " disabled"}>${icon("i-trash", "ic-sm")} Đo lại</button></div>
+      <div class="muted tool-note">Tính trên mặt phẳng VN-2000 (KTT 104°, múi 3°) — cùng cách tính diện tích từ tọa độ điểm góc của Biểu.</div>`;
+    $("#tm-undo").onclick = () => { measurePts.pop(); veDo(); };
+    $("#tm-clear").onclick = () => { measurePts = []; veDo(); };
+  }
+}
+function ketQuaDiem(){
+  const r = findPt, box = $("#tf-res"); if(!r) return;
+  const ktt = $("#tf-ktt") ? Number($("#tf-ktt").value) : 104, vk = K.wgs84ToVn2000(r.lat, r.lon, { lon0: ktt });
+  const moLnk = m => `<a href="#" class="lnk" data-open="${m.id}">${esc(maHien(m))}</a> ${esc(m.ten)}`;
+  const html = `<div class="tool-res">
+    <div><span class="muted">WGS84:</span> ${fmt(r.lat, 6)}, ${fmt(r.lon, 6)} <span class="muted">(${K.toDms(r.lat)} N, ${K.toDms(r.lon)} E)</span></div>
+    <div><span class="muted">VN-2000 KTT ${String(ktt).replace(".", ",")}°:</span> X = ${fmt(vk[0], 2)}; Y = ${fmt(vk[1], 2)}</div>
+    <div><span class="muted">Xã, phường:</span> <b>${r.xa ? esc(r.xa) : "Ngoài địa giới 75 xã, phường của tỉnh"}</b></div>
+    <div><span class="muted">Nằm trong khu vực mỏ:</span> ${r.trong.length ? r.trong.map(moLnk).join("; ") : "<b>Không</b>"}</div>
+    ${r.gan.length ? `<div><span class="muted">Khu vực gần nhất:</span> ${r.gan.map(g => moLnk(g.m) + ` <span class="muted">— cách ${fmtM(g.d)}</span>`).join("; ")}</div>` : ""}</div>`;
+  if(box){ box.innerHTML = html; $$("[data-open]", box).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open); }); }
+}
+function datDiem(lat, lon, bay){
+  findPt = traDiem(lat, lon);
+  mtLayer.clearLayers();
+  L.circleMarker([lat, lon], { radius: 9, color: "#fff", weight: 3, fillColor: "#e11d48", fillOpacity: 1 }).addTo(mtLayer)
+    .bindTooltip(findPt.xa || "Ngoài tỉnh", { permanent: true, direction: "top", offset: [0, -10], className: "vx" });
+  if(bay) MAP.setView([lat, lon], Math.max(MAP.getZoom(), 15));
+  ketQuaDiem();
+}
+function veDo(){
+  mtLayer.clearLayers();
+  const ll = measurePts;
+  if(ll.length > 1 || (toolMode === "area" && ll.length > 2)){
+    (toolMode === "area" && ll.length > 2 ? L.polygon(ll, { color: "#f2b632", weight: 3, fillOpacity: 0.2, interactive: false })
+      : L.polyline(ll, { color: "#f2b632", weight: 3, dashArray: "6 4", interactive: false })).addTo(mtLayer);
+  }
+  ll.forEach(q => L.circleMarker(q, { radius: 5, color: "#111", weight: 2, fillColor: "#f2b632", fillOpacity: 1, interactive: false }).addTo(mtLayer));
+  toolPanel();
+}
+function setTool(t){
+  toolMode = toolMode === t ? null : t;
+  measurePts = []; findPt = null; if(mtLayer) mtLayer.clearLayers();
+  if(MAP){ toolMode && toolMode !== "find" ? MAP.doubleClickZoom.disable() : MAP.doubleClickZoom.enable(); MAP.closePopup(); }
+  toolPanel();
+}
+function wireMapTools(){
+  mtLayer = L.layerGroup().addTo(MAP);
+  $$("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  MAP.on("click", e => {
+    if(!toolMode) return;
+    if(toolMode === "find") datDiem(e.latlng.lat, e.latlng.lng, false);
+    else { measurePts.push([e.latlng.lat, e.latlng.lng]); veDo(); }
   });
 }
 
