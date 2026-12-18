@@ -3,8 +3,15 @@
 Ứng dụng 1 tệp `index.html` (mở trực tiếp bằng trình duyệt, không cần máy chủ), dựng từ Biểu Excel
 phương án thăm dò, khai thác khoáng sản (Phụ lục IV, 5A–5M của Quy hoạch tỉnh).
 
+Giao diện dùng chung bộ CSS, biểu tượng và bố cục với phần mềm theo dõi dự án đầu tư (thanh bên theo nhóm, đầu trang,
+khối "Cần chú ý", thẻ chỉ số điều hành, ngăn chi tiết bên phải): `src/app-mau.css` chép nguyên từ phần mềm đó, phần riêng ở `src/app.css`.
+
 ## Chức năng
-- **Tổng quan**: số khu vực mỏ/điểm, diện tích, phân theo phụ lục, loại khoáng sản, xã/phường, tình trạng; giấy phép sắp hết hạn.
+- **Tổng quan**: "Cần chú ý" (lỗi tọa độ, chồng lấn, giấy phép hết hạn, chưa cập nhật), chỉ số điều hành, giấy phép hết hạn / sắp hết hạn (≤ 180 ngày),
+  cơ cấu theo phụ lục, loại khoáng sản (số mỏ | diện tích), 15 xã nhiều mỏ nhất, điểm cần chú ý.
+- **Tìm kiếm** (ô trên đầu trang, phím `/`): không phân biệt dấu; gõ từ 2 ký tự hiện gợi ý xã, phường / loại khoáng sản (lọc danh sách) và tên mỏ (mở chi tiết).
+- **Giấy phép, thời hạn**: đã hết hạn, sắp hết hạn, còn hạn, đã cấp phép nhưng chưa nhập thời hạn.
+- **Mỏ theo xã, phường**: 75 xã, phường — số mỏ, diện tích, loại khoáng sản, đã cấp phép, cảnh báo; xuất Excel.
 - **Danh sách mỏ**: lọc (phụ lục, loại KS, xã, đã có trong QH / bổ sung, tình trạng, có cảnh báo), sắp xếp, chi tiết từng mỏ
   (tọa độ VN-2000 + WGS84, diện tích Biểu và diện tích tính từ tọa độ), **theo dõi quản lý** (tình trạng, tổ chức, giấy phép, thời hạn...).
 - **Bản đồ**: ranh giới mỏ trên ảnh vệ tinh / bản đồ địa hình, địa giới 75 xã, phường; số hiệu điểm góc khi phóng to ≥ 15.
@@ -29,7 +36,8 @@ Hoặc nhập Biểu mới ngay trong ứng dụng (tab **Dữ liệu** → ch�
 
 Tệp: `ks-core.js` (đọc Biểu, chuyển tọa độ, diện tích, rà soát, KML/KMZ — dùng chung trình duyệt + Node),
 `src/app.html|css|js` (giao diện), `data-bieu-qh.js` (dữ liệu Biểu, sinh tự động), `xuat-kmz.js`, `kmz/` (KMZ dựng sẵn).
-Thư viện Leaflet (bản đồ) và SheetJS (Excel) tải từ CDN khi cần; ranh giới xã: `data-ranh-xa.js` (`XA_BOUNDARY`, GeoJSON 75 xã, phường theo NQ 1681/NQ-UBTVQH15, chép từ kho du-an-dau-tu-son-la).
+Thư viện Leaflet (bản đồ) và SheetJS (Excel) tải từ CDN khi cần; ranh giới xã: `data-ranh-xa.js` (`XA_BOUNDARY`, GeoJSON 75 xã, phường theo NQ 1681/NQ-UBTVQH15) — từ tệp `ranh-75-xa-phuong-son-la.geojson`
+(WGS84, 139.300 đỉnh) đơn giản hóa Douglas-Peucker dung sai 1 m còn 35.227 đỉnh, diện tích lệch ≤ 0,001%. Chỉ dùng hiển thị và đối chiếu vị trí.
 
 Mã mỏ = `phụ lục-mục-thứ tự` (vd `5B-II-50`); thông tin theo dõi gắn theo mã, lưu localStorage — sao lưu bằng tab Dữ liệu.
 Phát hành: Vercel theo `vercel.json` (chỉ `index.html` và `kmz/`).

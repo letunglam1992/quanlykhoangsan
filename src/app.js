@@ -21,7 +21,12 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&am
 const fmt = (v, d) => v == null || !isFinite(v) ? "" : K.fmtNum(v, d == null ? 2 : d);
 const fmtInt = v => K.fmtNum(v, 0);
 const normName = s => String(s || "").normalize("NFC").toLowerCase().replace(/^(xã|phường|thị trấn)\s+/, "").replace(/\s+/g, " ").trim();
-function toast(msg, err){ const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : ""); clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "toast", 3200); }
+function toast(msg, err){
+  const root = $("#toast-root"); if(!root) return;
+  const t = document.createElement("div"); t.className = "toast" + (err ? " error" : "");
+  t.innerHTML = `<span>${esc(msg)}</span>`; root.appendChild(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3500);
+}
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ toast("Không lưu được vào bộ nhớ trình duyệt: " + e.message, true); return false; } }
 function download(name, data, type){
@@ -100,7 +105,7 @@ function loadDb(){
   });
   DB = { mines: r.mines, phuLuc: r.phuLuc, byId: {} };
   r.mines.forEach(m => DB.byId[m.id] = m);
-  $("#nguon-du-lieu").textContent = "Nguồn: " + (RAW.nguon || "Biểu Excel") + " · " + r.mines.length + " khu vực mỏ/điểm khoáng sản · cập nhật dữ liệu " + (RAW.ngay || "");
+  updateShell();
 }
 const tdOf = m => TD[m.id] || {};
 function tinhTrang(m){
@@ -118,189 +123,411 @@ function hanGiayPhep(m){
 const getOverlaps = () => OVERLAPS || (OVERLAPS = K.findOverlaps(DB.mines));
 
 // ---------------- Bộ lọc dùng chung (danh sách + bản đồ) ----------------
-let F = Object.assign({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false }, lsGet(LS_FILTER, {}));
+const F0 = () => ({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false, han:"" });
+let F = Object.assign(F0(), lsGet(LS_FILTER, {}));
+function saveF(){ lsSet(LS_FILTER, F); }
+const fold = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 function applyFilter(list){
-  const q = normName(F.q);
+  const q = fold(F.q);
   return list.filter(m => {
     if(F.pl && m.pl !== F.pl) return false;
     if(F.loai && m.loai !== F.loai) return false;
     if(F.xa && !m.xa.concat(m.xaBanDo || []).some(x => xaChuan(x) === F.xa)) return false;
     if(F.sec && m.secKind !== F.sec) return false;
-    if(F.tt && tinhTrang(m) !== F.tt) return false;
+    if(F.tt === "Chưa cập nhật"){ if(tdOf(m).tinhTrang || m.pl === "5H") return false; }
+    else if(F.tt && tinhTrang(m) !== F.tt) return false;
     if(F.cb && !m.canhBao.length) return false;
-    if(q && !normName(m.id + " " + m.ten + " " + m.xaText + " " + m.xa.join(" ") + " " + m.loai + " " + m.ghiChu + " " + (tdOf(m).toChuc || "") + " " + (tdOf(m).giayPhep || "")).includes(q)) return false;
+    if(F.han){ const d = hanGiayPhep(m); if(d == null || (F.han === "het" ? d >= 0 : (d < 0 || d > HAN_SAP))) return false; }
+    if(q && !fold(m.id + " " + m.ten + " " + m.xaText + " " + m.xa.join(" ") + " " + (m.xaBanDo || []).join(" ") + " " + m.loai + " " + m.ghiChu + " " + (tdOf(m).toChuc || "") + " " + (tdOf(m).giayPhep || "")).includes(q)) return false;
     return true;
   });
 }
 function uniq(arr){ return Array.from(new Set(arr.filter(Boolean))).sort((a, b) => a.localeCompare(b, "vi")); }
-function filterHtml(){
-  const opt = (vals, cur, all) => `<option value="">${all}</option>` + vals.map(v => { const k = Array.isArray(v) ? v[0] : v, t = Array.isArray(v) ? v[1] : v; return `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(t)}</option>`; }).join("");
-  const xas = uniq(DB.mines.flatMap(m => m.xa.concat(m.xaBanDo || [])).map(xaChuan));
-  return `<div class="filters">
-    <label>Tìm kiếm<input type="search" data-f="q" value="${esc(F.q)}" placeholder="Tên mỏ, xã, tổ chức, số giấy phép..."></label>
-    <label>Phụ lục<select data-f="pl">${opt(DB.phuLuc.map(p => [p.code, p.code + " — " + p.ten]), F.pl, "Tất cả phụ lục")}</select></label>
-    <label>Loại khoáng sản<select data-f="loai">${opt(uniq(DB.mines.map(m => m.loai)), F.loai, "Tất cả")}</select></label>
-    <label>Xã, phường<select data-f="xa">${opt(xas, F.xa, "Tất cả")}</select></label>
-    <label>Quy hoạch<select data-f="sec">${opt(["Đã có trong QH tỉnh", "Bổ sung mới", "Đưa ra khỏi QH", "Khác"], F.sec, "Tất cả")}</select></label>
-    <label>Tình trạng<select data-f="tt">${opt(uniq(DB.mines.map(tinhTrang)), F.tt, "Tất cả")}</select></label>
-    <label class="chk"><input type="checkbox" data-f="cb"${F.cb ? " checked" : ""}> Chỉ mỏ có cảnh báo</label>
-    <button class="btn sm" data-f-reset>Xóa lọc</button>
-  </div>`;
+const optHtml = (vals, cur, all) => `<option value="">${all}</option>` + vals.map(v => { const k = Array.isArray(v) ? v[0] : v, t = Array.isArray(v) ? v[1] : v; return `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(t)}</option>`; }).join("");
+const SEC_KINDS = ["Đã có trong QH tỉnh", "Bổ sung mới", "Đưa ra khỏi QH", "Khác"];
+function xaOptions(){ return uniq(DB.mines.flatMap(m => m.xa.concat(m.xaBanDo || [])).map(xaChuan)); }
+// Thanh lọc cùng kiểu thanh công cụ danh sách dự án (select không nhãn, có aria-label)
+function filterSelects(){
+  return `<select data-f="pl" aria-label="Lọc theo phụ lục">${optHtml(DB.phuLuc.map(p => [p.code, "PL " + p.code + " — " + p.ten]), F.pl, "Tất cả phụ lục")}</select>
+    <select data-f="loai" aria-label="Lọc theo loại khoáng sản">${optHtml(uniq(DB.mines.map(m => m.loai)), F.loai, "Tất cả loại khoáng sản")}</select>
+    <select data-f="xa" aria-label="Lọc theo xã, phường">${optHtml(xaOptions(), F.xa, "Tất cả xã, phường")}</select>
+    <select data-f="sec" aria-label="Lọc theo quy hoạch">${optHtml(SEC_KINDS, F.sec, "Tất cả nhóm quy hoạch")}</select>
+    <select data-f="tt" aria-label="Lọc theo tình trạng">${optHtml(["Chưa cập nhật"].concat(uniq(DB.mines.map(tinhTrang)).filter(x => x !== "Chưa cập nhật")), F.tt, "Tất cả tình trạng")}</select>
+    <label class="chk-inline"><input type="checkbox" data-f="cb"${F.cb ? " checked" : ""}> Có cảnh báo</label>`;
+}
+const F_LABEL = { pl: v => "Phụ lục " + v, loai: v => v, xa: v => v, sec: v => v, tt: v => v === "Chưa cập nhật" ? "Chưa cập nhật theo dõi" : v, cb: () => "Có cảnh báo dữ liệu", q: v => "Tìm: “" + v + "”", han: v => v === "het" ? "Giấy phép đã hết hạn" : "Giấy phép sắp hết hạn" };
+function chipsHtml(){
+  const ch = Object.keys(F0()).filter(k => F[k]).map(k => `<span class="filter-chip">${esc(F_LABEL[k](F[k]))}<button type="button" data-chip="${k}" aria-label="Bỏ lọc">✕</button></span>`);
+  return ch.join("") + (ch.length > 1 ? `<button type="button" class="btn small" data-f-reset>Bỏ tất cả bộ lọc</button>` : "");
 }
 function bindFilter(root, rerender){
-  $$("[data-f]", root).forEach(el => {
-    const ev = el.type === "search" ? "input" : "change";
-    el.addEventListener(ev, () => { F[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value; lsSet(LS_FILTER, F); rerender(); });
-  });
-  const r = $("[data-f-reset]", root);
-  if(r) r.onclick = () => { F = { q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false }; lsSet(LS_FILTER, F); render(); };
+  $$("[data-f]", root).forEach(el => el.addEventListener("change", () => { F[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value; saveF(); rerender(); }));
+  $$("[data-chip]", root).forEach(b => b.onclick = () => { F[b.dataset.chip] = F0()[b.dataset.chip]; if(b.dataset.chip === "q") $("#global-search").value = ""; saveF(); rerender(); });
+  $$("[data-f-reset]", root).forEach(b => b.onclick = () => { F = F0(); $("#global-search").value = ""; saveF(); rerender(); });
 }
-function goList(patch){ F = Object.assign({ q:"", pl:"", loai:"", xa:"", sec:"", tt:"", cb:false }, patch); lsSet(LS_FILTER, F); show("list"); }
+function goList(patch){ F = Object.assign(F0(), patch); $("#global-search").value = F.q; saveF(); show("list"); }
 
-// ---------------- Điều hướng ----------------
+// ---------------- Khung trang ----------------
+const HAN_SAP = 180; // số ngày cảnh báo giấy phép sắp hết hạn
+const PAGE_META = {
+  overview: ["Tổng quan điều hành", "Tình hình quản lý mỏ khoáng sản", "Theo dõi quy hoạch, cấp phép, thời hạn giấy phép và chất lượng dữ liệu tọa độ."],
+  list:     ["Danh mục", "Danh sách mỏ khoáng sản", "Lọc, sắp xếp, xem chi tiết từng khu vực mỏ và xuất Excel, KMZ."],
+  license:  ["Theo dõi", "Giấy phép và thời hạn", "Giấy phép thăm dò, khai thác đã nhập — hết hạn, sắp hết hạn và chưa có thời hạn."],
+  map:      ["Bản đồ", "Ranh giới mỏ khoáng sản", "Ranh giới vẽ từ tọa độ điểm góc VN-2000 của Biểu trên nền ảnh vệ tinh và địa giới 75 xã, phường."],
+  xa:       ["Địa bàn", "Mỏ khoáng sản theo xã, phường", "Số khu vực mỏ, diện tích và loại khoáng sản trên địa bàn từng xã, phường (theo vị trí tọa độ)."],
+  review:   ["Dữ liệu", "Rà soát dữ liệu tọa độ", "Tọa độ ngoài tỉnh, ranh giới tự cắt, diện tích lệch, sai xã, chồng lấn — để đối chiếu hồ sơ gốc."],
+  tool:     ["Công cụ", "Tạo ranh giới KMZ từ tọa độ", "Dán bảng tọa độ VN-2000 từ Word, Excel, PDF — xem trước trên bản đồ và tải KMZ/KML."],
+  data:     ["Dữ liệu", "Biểu nguồn và sao lưu", "Nhập Biểu Excel mới, sao lưu và khôi phục thông tin theo dõi, xuất toàn bộ."]
+};
 let current = "overview";
 function show(v){
-  current = v; location.hash = "#/" + v;
-  $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+  if(!PAGE_META[v]) v = "overview";
+  current = v; if(location.hash !== "#/" + v) history.replaceState(null, "", "#/" + v);
+  $$(".tab-btn[data-view]").forEach(b => { const on = b.dataset.view === v; b.classList.toggle("active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
   $$(".view").forEach(s => s.classList.toggle("active", s.id === "view-" + v));
+  const m = PAGE_META[v];
+  $("#page-head").innerHTML = `<div class="page-eyebrow">${m[0]}</div><h2>${m[1]}</h2><p>${m[2]}</p>`;
+  setSideOpen(false);
   render();
 }
 function render(){
-  ({ overview:renderOverview, list:renderList, map:renderMap, review:renderReview, tool:renderTool, data:renderData })[current]();
+  ({ overview:renderOverview, list:renderList, license:renderLicense, map:renderMap, xa:renderXa, review:renderReview, tool:renderTool, data:renderData })[current]();
+}
+function updateShell(){
+  const M = DB.mines;
+  $("#app-summary").textContent = fmtInt(M.length) + " khu vực mỏ, điểm khoáng sản · " + fmt(sumDt(M.filter(m => m.pl !== "5H")), 1) + " ha · " + DB.phuLuc.length + " phụ lục";
+  $("#app-source").innerHTML = `<svg class="ic ic-sm"><use href="#i-file-text"/></svg>${esc(RAW.nguon || "Biểu Excel")}`;
+  $("#side-src").textContent = "Nguồn: " + (RAW.nguon || "Biểu Excel") + (RAW.ngay ? " · " + RAW.ngay : "");
+  const cb = M.filter(m => m.canhBao.length).length;
+  const rc = $("#review-count"); rc.textContent = cb; rc.hidden = !cb;
+  updateLicenseCount();
+}
+function updateLicenseCount(){
+  const n = DB.mines.filter(m => { const d = hanGiayPhep(m); return d != null && d <= HAN_SAP; }).length;
+  const el = $("#license-count"); el.textContent = n; el.hidden = !n;
+}
+function setSideOpen(open){
+  $("#side-nav").classList.toggle("is-open", open); $("#side-backdrop").hidden = !open;
+  $("#side-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+}
+function setTheme(t){
+  document.documentElement.setAttribute("data-theme", t);
+  try{ localStorage.setItem("ks_theme", t); }catch(e){}
+  $("#btn-theme").innerHTML = `<svg class="ic"><use href="#${t === "dark" ? "i-sun" : "i-moon"}"/></svg>`;
+}
+const icon = (id, cls) => `<svg class="ic${cls ? " " + cls : ""}"><use href="#${id}"/></svg>`;
+const fmtDate = s => { if(!s) return ""; const p = String(s).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : s; };
+const maHien = m => m.pl + "." + (m.sectionCode ? m.sectionCode + "." : "") + m.tt;
+function activate(el, fn){ el.addEventListener("click", fn); el.addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); fn(); } }); }
+// lớp màu trạng thái dùng bộ status-pill của phần mềm dự án
+function ttClass(t){
+  if(/khai thác|thăm dò|đấu giá/i.test(t) && !/tạm dừng|chưa/i.test(t)) return "xong";
+  if(/lập hồ sơ|tạm dừng/i.test(t)) return "dang";
+  if(/đóng cửa|đưa ra khỏi/i.test(t)) return "trehan";
+  return "chua";
 }
 
 // ---------------- Tổng quan ----------------
-function barsHtml(rows, key, max){
-  max = max || Math.max(1, ...rows.map(r => r.v));
-  return `<div class="bars">${rows.map(r => `<div class="bar" data-go='${esc(JSON.stringify(r.go || {}))}' title="${esc(r.n)}">
-    <span class="n">${r.color ? `<span class="dot" style="background:${r.color}"></span>` : ""}${esc(r.n)}</span>
-    <span class="t"><i style="width:${(r.v / max * 100).toFixed(1)}%;background:${r.color || "var(--primary)"}"></i></span>
-    <span class="c">${esc(r.c)}</span></div>`).join("")}</div>`;
-}
 function groupBy(list, fn){ const g = {}; list.forEach(m => { [].concat(fn(m)).forEach(k => { if(!k) return; (g[k] = g[k] || []).push(m); }); }); return g; }
 // Diện tích quản lý: theo Biểu; Biểu không ghi (vd PL 5B) thì lấy diện tích tính từ tọa độ (trừ mỏ có tọa độ lỗi)
 const dtQL = m => m.dienTichBieu != null ? m.dienTichBieu : (m.dienTichTinh != null && !m.canhBao.some(c => c.loai === "ngoai_tinh") ? m.dienTichTinh : 0);
 const sumDt = list => list.reduce((s, m) => s + dtQL(m), 0);
-
+let ovMetric = lsGet("ks_ov_metric", "count");
+function funnelHtml(rows, attr){
+  const val = r => ovMetric === "dt" ? r.dt : r.n;
+  const max = Math.max(1, ...rows.map(val));
+  return `<div class="funnel">${rows.map(r => `<div class="funnel-row" ${attr}='${esc(JSON.stringify(r.go))}' role="button" tabindex="0" title="${esc(r.label)}">
+      <div class="funnel-label">${r.color ? `<span class="dot" style="background:${r.color}"></span>` : ""}${esc(r.label)}</div>
+      <div class="funnel-bar"><div style="width:${Math.max(val(r) ? 3 : 0, val(r) / max * 100)}%; background:${r.color || "var(--accent)"};"></div></div>
+      <div class="funnel-val"><strong>${ovMetric === "dt" ? fmt(r.dt, 1) : r.n}</strong> ${ovMetric === "dt" ? "ha" : "mỏ"}<br><span>${ovMetric === "dt" ? r.n + " mỏ" : fmt(r.dt, 1) + " ha"}</span></div>
+    </div>`).join("")}</div>`;
+}
 function renderOverview(){
   const M = DB.mines, el = $("#view-overview");
   const vung = M.filter(m => m.kieu === "vung"), diem = M.filter(m => m.kieu === "diem"), khong = M.filter(m => m.kieu === "khong");
-  const trongQH = M.filter(m => m.pl !== "5H" && m.pl !== "5M" && m.pl !== "IV");
+  const quyHoach = M.filter(m => !["5H", "5M", "IV"].includes(m.pl));
+  const loiToaDo = M.filter(m => m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat"));
   const canhBao = M.filter(m => m.canhBao.length);
-  const het = M.filter(m => { const d = hanGiayPhep(m); return d != null && d <= 180; }).sort((a, b) => hanGiayPhep(a) - hanGiayPhep(b));
-  const byPl = DB.phuLuc.map(p => { const l = M.filter(m => m.pl === p.code); return { n: p.code + " — " + p.ten, v: l.length, c: l.length + " · " + fmt(sumDt(l), 1) + " ha", go: { pl: p.code } }; });
+  const ov = getOverlaps().filter(p => DB.byId[p[0]].pl !== "5H" && DB.byId[p[1]].pl !== "5H");
+  const chuaTT = M.filter(m => !tdOf(m).tinhTrang && m.pl !== "5H");
+  const coGP = M.filter(m => tdOf(m).thoiHan);
+  const hetHan = coGP.filter(m => hanGiayPhep(m) < 0).sort((a, b) => hanGiayPhep(a) - hanGiayPhep(b));
+  const sapHet = coGP.filter(m => { const d = hanGiayPhep(m); return d >= 0 && d <= HAN_SAP; }).sort((a, b) => hanGiayPhep(a) - hanGiayPhep(b));
+  const daCapPhep = M.filter(m => /đã cấp phép khai thác/i.test(tinhTrang(m)));
   const gl = groupBy(M, m => m.loai);
-  const byLoai = Object.keys(gl).map(k => ({ n: k, v: gl[k].length, c: gl[k].length + " · " + fmt(sumDt(gl[k]), 1) + " ha", color: COLORS[k], go: { loai: k } })).sort((a, b) => b.v - a.v);
-  const gx = groupBy(M.filter(m => m.pl !== "5H"), m => (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa));
-  const byXa = Object.keys(gx).map(k => ({ n: k, v: gx[k].length, c: gx[k].length + " · " + fmt(sumDt(gx[k]), 1) + " ha", go: { xa: k } })).sort((a, b) => b.v - a.v).slice(0, 20);
-  const gt = groupBy(M, tinhTrang);
-  const byTt = Object.keys(gt).map(k => ({ n: k, v: gt[k].length, c: String(gt[k].length), go: { tt: k } })).sort((a, b) => b.v - a.v);
+  const topLoai = Object.keys(gl).sort((a, b) => gl[b].length - gl[a].length);
+  const gx = groupBy(M.filter(m => m.pl !== "5H"), m => (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa.map(xaChuan).filter(Boolean)));
+  const topXa = Object.keys(gx).sort((a, b) => gx[b].length - gx[a].length);
+
+  const narrative = [`Biểu quy hoạch có <strong>${fmtInt(M.length)}</strong> khu vực mỏ, điểm khoáng sản thuộc ${DB.phuLuc.length} phụ lục, trong đó ${fmtInt(quyHoach.length)} khu vực thuộc phương án thăm dò, khai thác (PL 5A–5L, trừ 5H) với tổng diện tích ${fmt(sumDt(quyHoach), 1)} ha.`];
+  if(loiToaDo.length) narrative.push(`${loiToaDo.length} khu vực có tọa độ sai hoặc ranh giới tự cắt cần đối chiếu hồ sơ gốc.`);
+  if(hetHan.length || sapHet.length) narrative.push(`${hetHan.length} giấy phép đã hết hạn, ${sapHet.length} giấy phép còn dưới ${HAN_SAP} ngày.`);
+  else if(!coGP.length) narrative.push("Chưa nhập thông tin giấy phép cho mỏ nào — cập nhật ở mục “Theo dõi quản lý” trong chi tiết từng mỏ để hệ thống cảnh báo thời hạn.");
+
+  const focus = [];
+  if(hetHan.length) focus.push({ tone:"overdue", label:"Giấy phép hết hạn", title:`${hetHan.length} giấy phép đã hết hạn`, detail: hetHan.slice(0, 2).map(m => esc(m.ten)).join("; ") + (hetHan.length > 2 ? "…" : ""), btn:"Xem danh sách", action:"lic:het" });
+  if(loiToaDo.length) focus.push({ tone:"overdue", label:"Lỗi tọa độ", title:`${loiToaDo.length} khu vực có tọa độ sai, ranh giới tự cắt`, detail: loiToaDo.slice(0, 2).map(m => esc(maHien(m) + " " + m.ten)).join("; ") + (loiToaDo.length > 2 ? "…" : ""), btn:"Rà soát", action:"review" });
+  if(sapHet.length) focus.push({ tone:"upcoming", label:"Sắp hết hạn", title:`${sapHet.length} giấy phép còn ≤ ${HAN_SAP} ngày`, detail:"Đôn đốc tổ chức, cá nhân lập hồ sơ gia hạn hoặc đóng cửa mỏ.", btn:"Xem danh sách", action:"lic:sap" });
+  if(ov.length) focus.push({ tone:"upcoming", label:"Chồng lấn ranh giới", title:`${ov.length} cặp khu vực chồng lấn nhau`, detail:"Ranh giới các khu vực trong Biểu giao nhau — kiểm tra lại tọa độ hoặc phạm vi quy hoạch.", btn:"Xem các cặp", action:"review" });
+  if(chuaTT.length) focus.push({ tone:"unknown", label:"Chưa cập nhật", title:`${chuaTT.length}/${M.length} mỏ chưa cập nhật tình trạng quản lý`, detail:"Nhập tình trạng, tổ chức, giấy phép và thời hạn để theo dõi.", btn:"Cập nhật", action:"chuatt" });
+
+  const kpi = o => `<div class="kpi-card k-${o.tone} clickable-insight" data-action="${o.action}" role="button" tabindex="0" title="${esc(o.title || "")}">
+      <div class="kpi-head"><span class="kpi-badge">${icon(o.icon)}</span><span class="kpi-label">${o.label}</span></div>
+      <div class="kpi-value">${o.value}</div><div class="kpi-sub">${o.sub}</div></div>`;
+  const licRow = m => { const d = hanGiayPhep(m); return `<div class="alert-item queue-item" data-id="${m.id}" role="button" tabindex="0">
+      <div class="q-main"><div class="q-title"><span class="q-kind">${m.pl}</span>${esc(m.ten)}</div><div class="q-sub">${esc([tdOf(m).toChuc, tdOf(m).giayPhep].filter(Boolean).join(" · ") || m.loai)}</div></div>
+      <span class="due-pill ${d < 0 ? "late" : "soon"}">${d < 0 ? "Quá " + (-d) + " ngày" : "Còn " + d + " ngày"} · ${fmtDate(tdOf(m).thoiHan)}</span></div>`; };
+
+  const ttGroups = groupBy(M, tinhTrang);
+  const ttRows = Object.keys(ttGroups).sort((a, b) => ttGroups[b].length - ttGroups[a].length);
+  const ttColor = t => ({ xong:"var(--st-done)", dang:"var(--st-warn)", trehan:"var(--st-late)", chua:"var(--st-none)" })[ttClass(t)];
+
+  const insights = [];
+  if(topLoai.length) insights.push({ level:"", text:`Nhiều nhất là <strong>${esc(topLoai[0])}</strong> (${gl[topLoai[0]].length} khu vực, ${fmt(sumDt(gl[topLoai[0]]), 1)} ha)${topLoai[1] ? `, tiếp theo ${esc(topLoai[1])} (${gl[topLoai[1]].length})` : ""}.`, go:{ loai: topLoai[0] } });
+  if(topXa.length) insights.push({ level:"", text:`Xã, phường có nhiều mỏ nhất: <strong>${esc(topXa[0])}</strong> (${gx[topXa[0]].length} khu vực)${topXa[1] ? `, ${esc(topXa[1])} (${gx[topXa[1]].length})` : ""}.`, go:{ xa: topXa[0] } });
+  if(khong.length) insights.push({ level:"warn", text:`${khong.length} khu vực trong Biểu chưa có tọa độ — chưa thể hiện trên bản đồ.`, go:{ q:"" }, action:"review" });
+  const lech = M.filter(m => m.canhBao.some(c => c.loai === "lech_dien_tich"));
+  if(lech.length) insights.push({ level:"warn", text:`${lech.length} khu vực có diện tích tính từ tọa độ lệch trên 10% so với Biểu.`, action:"review" });
+  const saiXa = M.filter(m => m.canhBao.some(c => c.loai === "sai_xa"));
+  if(saiXa.length) insights.push({ level:"warn", text:`${saiXa.length} khu vực ghi xã trong Biểu khác với xã chứa tọa độ (theo địa giới 75 xã, phường).`, action:"review" });
+  if(daCapPhep.length) insights.push({ level:"good", text:`${daCapPhep.length} mỏ đã được cấp phép khai thác.`, go:{ tt:"Đã cấp phép khai thác" } });
+  if(!insights.length) insights.push({ level:"good", text:"Chưa phát hiện vấn đề nổi bật." });
+
   el.innerHTML = `
-  <div class="kpis">
-    <div class="kpi" data-go='{}'><div class="v">${fmtInt(M.length)}</div><div class="l">Khu vực mỏ, điểm khoáng sản trong Biểu</div></div>
-    <div class="kpi" data-go='{"pl":"","sec":"Đã có trong QH tỉnh"}'><div class="v">${fmtInt(trongQH.length)}</div><div class="l">Thuộc phương án thăm dò, khai thác (PL 5A–5L, trừ 5H)</div></div>
-    <div class="kpi"><div class="v">${fmt(sumDt(trongQH), 1)}</div><div class="l">Tổng diện tích (ha), PL 5A–5L trừ 5H — theo Biểu, Biểu không ghi thì tính từ tọa độ</div></div>
-    <div class="kpi"><div class="v">${fmtInt(vung.length)} / ${fmtInt(diem.length)}</div><div class="l">Có ranh giới vùng / chỉ có điểm</div></div>
-    <div class="kpi ${khong.length ? "warn" : ""}"><div class="v">${fmtInt(khong.length)}</div><div class="l">Chưa có tọa độ</div></div>
-    <div class="kpi ${canhBao.length ? "warn" : ""}" data-go='{"cb":true}'><div class="v">${fmtInt(canhBao.length)}</div><div class="l">Mỏ có cảnh báo dữ liệu (xem Rà soát)</div></div>
-    <div class="kpi ${het.length ? "bad" : ""}"><div class="v">${fmtInt(het.length)}</div><div class="l">Giấy phép hết hạn / còn ≤ 180 ngày</div></div>
-  </div>
-  <div class="grid g2">
-    <div class="panel"><h2>Theo phụ lục của Biểu</h2>${barsHtml(byPl)}</div>
-    <div class="panel"><h2>Theo loại khoáng sản</h2>${barsHtml(byLoai)}</div>
-    <div class="panel"><h2>20 xã, phường có nhiều mỏ nhất <span class="muted small">(theo vị trí tọa độ trên địa giới)</span></h2>${barsHtml(byXa)}</div>
-    <div class="panel"><h2>Theo tình trạng quản lý</h2>${barsHtml(byTt)}
-      <p class="muted small">Tình trạng nhập ở chi tiết từng mỏ (mục “Theo dõi quản lý”). Mỏ chưa nhập lấy theo cột tình trạng của Biểu, nếu có.</p>
-      ${het.length ? `<h3>Giấy phép cần lưu ý</h3><table class="t"><tr><th>Mỏ</th><th>Tổ chức</th><th>Hết hạn</th><th class="num">Còn (ngày)</th></tr>${het.slice(0, 10).map(m => `<tr class="click" data-id="${m.id}"><td>${esc(m.ten)}</td><td>${esc(tdOf(m).toChuc)}</td><td>${esc(tdOf(m).thoiHan)}</td><td class="num">${hanGiayPhep(m)}</td></tr>`).join("")}</table>` : ""}
+    <section class="card focus-card">
+      <div class="focus-head"><div><h3 class="card-title">Cần chú ý</h3><p class="card-sub">${narrative.join(" ")}</p></div></div>
+      ${focus.length ? `<div class="focus-list">${focus.slice(0, 3).map(f => `<div class="focus-issue" data-tone="${f.tone}">
+          <div class="focus-label">${f.label}</div><div class="focus-title">${f.title}</div><div class="focus-detail">${f.detail}</div>
+          <button type="button" class="clickable-insight" data-action="${f.action}">${f.btn}</button></div>`).join("")}</div>` : `<div class="focus-empty">Không có vấn đề nổi bật cần xử lý.</div>`}
+      <div class="focus-note">Dữ liệu: ${esc(RAW.nguon || "Biểu Excel")}${RAW.ngay ? " (" + esc(RAW.ngay) + ")" : ""} · thông tin theo dõi lưu trên trình duyệt này</div>
+    </section>
+
+    <div class="kpi-row">
+      <div class="section-label">Chỉ số điều hành</div>
+      ${kpi({ action:"list", tone:"total", icon:"i-layers", label:"Khu vực mỏ, điểm khoáng sản", value: fmtInt(M.length), sub:`${DB.phuLuc.length} phụ lục · ${fmt(sumDt(M.filter(m => m.pl !== "5H")), 1)} ha`, title:"Mở danh sách mỏ" })}
+      ${kpi({ action:"quyhoach", tone:"done", icon:"i-pickaxe", label:"Phương án thăm dò, khai thác", value: fmtInt(quyHoach.length), sub:`${fmt(sumDt(quyHoach), 1)} ha · PL 5A–5L, trừ 5H`, title:"Lọc các khu vực trong phương án" })}
+      ${kpi({ action:"map", tone:"info", icon:"i-map", label:"Có ranh giới trên bản đồ", value: fmtInt(vung.length), sub:`${diem.length} chỉ có điểm · ${khong.length} chưa có tọa độ`, title:"Mở bản đồ" })}
+      ${kpi({ action:"lic:all", tone: hetHan.length ? "overdue is-hot" : (sapHet.length ? "warn" : "none"), icon:"i-calendar-clock", label:"Giấy phép hết hạn, sắp hết", value: hetHan.length + sapHet.length, sub:`${coGP.length} mỏ đã nhập thời hạn giấy phép`, title:"Xem giấy phép và thời hạn" })}
+      ${kpi({ action:"review", tone: loiToaDo.length ? "overdue" : "done", icon:"i-alert-octagon", label:"Cảnh báo dữ liệu tọa độ", value: canhBao.length, sub:`${loiToaDo.length} lỗi tọa độ · ${ov.length} cặp chồng lấn`, title:"Mở rà soát dữ liệu" })}
+      ${kpi({ action:"chuatt", tone: chuaTT.length ? "none" : "done", icon:"i-clipboard", label:"Chưa cập nhật tình trạng", value: chuaTT.length, sub:`/ ${M.filter(m => m.pl !== "5H").length} mỏ (trừ PL 5H)`, title:"Lọc mỏ chưa cập nhật tình trạng" })}
     </div>
-  </div>`;
-  $$("[data-go]", el).forEach(b => b.onclick = () => goList(JSON.parse(b.dataset.go)));
-  $$("tr[data-id]", el).forEach(r => r.onclick = () => openDetail(r.dataset.id));
+
+    <div class="grid-2 alert-grid">
+      <div class="alert-card">
+        <div class="alert-head red"><h3>${icon("i-alert-octagon")}Giấy phép đã hết hạn</h3><span class="alert-count">${hetHan.length}</span></div>
+        <div class="alert-list">${hetHan.length ? hetHan.slice(0, 30).map(licRow).join("") : `<div class="empty-note">Không có giấy phép nào đã hết hạn.${!coGP.length ? `<br><span class="muted">Chưa mỏ nào được nhập thời hạn giấy phép.</span>` : ""}</div>`}</div>
+      </div>
+      <div class="alert-card">
+        <div class="alert-head amber"><h3>${icon("i-clock")}Sắp hết hạn (≤ ${HAN_SAP} ngày)</h3><span class="alert-count">${sapHet.length}</span></div>
+        <div class="alert-list">${sapHet.length ? sapHet.slice(0, 30).map(licRow).join("") : `<div class="empty-note">Không có giấy phép nào hết hạn trong ${HAN_SAP} ngày tới.</div>`}</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-row"><div><h3 class="card-title">Theo phụ lục của Biểu</h3><p class="card-sub">Bấm 1 dòng để xem các khu vực mỏ.</p></div>
+          <div class="seg" role="group" aria-label="Chỉ tiêu"><button type="button" data-metric="count" class="${ovMetric === "count" ? "on" : ""}">Số mỏ</button><button type="button" data-metric="dt" class="${ovMetric === "dt" ? "on" : ""}">Diện tích</button></div></div>
+        ${funnelHtml(DB.phuLuc.map(p => { const l = M.filter(m => m.pl === p.code); return { label: p.code + " — " + p.ten, n: l.length, dt: sumDt(l), go:{ pl: p.code } }; }), "data-go")}
+        <div class="status-strip" title="Tình trạng quản lý">${ttRows.map(t => `<span style="flex:${ttGroups[t].length}; background:${ttColor(t)};" title="${esc(t)}: ${ttGroups[t].length}"></span>`).join("")}</div>
+        <div class="status-legend">${ttRows.slice(0, 6).map(t => `<span><i style="background:${ttColor(t)}"></i>${esc(t)}: <strong>${ttGroups[t].length}</strong></span>`).join("")}</div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Theo loại khoáng sản</h3><p class="card-sub">Màu trùng với màu ranh giới trên bản đồ.</p>
+        ${funnelHtml(topLoai.slice(0, 14).map(k => ({ label: k, n: gl[k].length, dt: sumDt(gl[k]), color: COLORS[k], go:{ loai: k } })), "data-go")}
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="card-title">15 xã, phường có nhiều mỏ nhất</h3><p class="card-sub">Theo vị trí tọa độ trên địa giới 75 xã, phường (không tính PL 5H).</p>
+        ${funnelHtml(topXa.slice(0, 15).map(k => ({ label: k, n: gx[k].length, dt: sumDt(gx[k]), go:{ xa: k } })), "data-go")}
+        <div style="margin-top:10px"><button type="button" class="btn small clickable-insight" data-action="xa">Xem đủ 75 xã, phường</button></div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Điểm cần chú ý</h3><p class="card-sub">Tự động rút ra từ dữ liệu Biểu và thông tin theo dõi.</p>
+        <div class="insight-list">${insights.map(i => `<div class="insight-item ${i.level} clickable-insight" ${i.action ? `data-action="${i.action}"` : `data-go='${esc(JSON.stringify(i.go || {}))}'`} role="button" tabindex="0"><span class="dot-icon"></span><span>${i.text}</span></div>`).join("")}</div>
+      </div>
+    </div>`;
+  $$("[data-go]", el).forEach(b => activate(b, () => goList(JSON.parse(b.dataset.go))));
+  $$("[data-action]", el).forEach(b => activate(b, () => overviewAction(b.dataset.action)));
+  $$("[data-id]", el).forEach(r => activate(r, () => openDetail(r.dataset.id)));
+  $$("[data-metric]", el).forEach(b => b.onclick = () => { ovMetric = b.dataset.metric; lsSet("ks_ov_metric", ovMetric); renderOverview(); });
+}
+function overviewAction(a){
+  if(a === "list") return goList({});
+  if(a === "quyhoach") return goList({ sec:"Đã có trong QH tỉnh" });
+  if(a === "chuatt") return goList({ tt:"Chưa cập nhật" });
+  if(a.startsWith("lic:")){ licTab = a.slice(4) === "all" ? "sap" : a.slice(4); return show("license"); }
+  show(a);
 }
 
 // ---------------- Danh sách ----------------
 let sortKey = "pl", sortDir = 1;
 const COLS = [
-  ["pl", "PL", m => m.pl], ["tt", "TT", m => m.tt], ["ten", "Tên mỏ, vị trí", m => m.ten], ["xa", "Xã, phường", m => m.xa.join("; ")],
-  ["loai", "Loại khoáng sản", m => m.loai], ["sec", "Quy hoạch", m => m.secKind],
-  ["dt", "DT Biểu (ha)", m => m.dienTichBieu, "num"], ["dtt", "DT tính (ha)", m => m.dienTichTinh, "num"],
-  ["khu", "Khu/điểm", m => m.parts.length ? m.parts.length + " / " + m.parts.reduce((s, p) => s + p.pts.length, 0) : "", "num"],
-  ["ttql", "Tình trạng", tinhTrang], ["cb", "Cảnh báo", m => m.canhBao.length]
+  ["pl", "Mã", m => m.pl, "", "pl"], ["ten", "Tên mỏ, vị trí", m => m.ten], ["xa", "Xã, phường", m => (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa).join("; ")],
+  ["loai", "Loại khoáng sản", m => m.loai], ["dt", "Diện tích (ha)", dtQL, "num"],
+  ["khu", "Ranh giới", m => m.parts.reduce((s, p) => s + p.pts.length, 0), "num"], ["ttql", "Tình trạng", tinhTrang], ["cb", "Cảnh báo", m => m.canhBao.length, "num"]
 ];
-function renderList(){
-  const el = $("#view-list");
-  const list = applyFilter(DB.mines);
+function sortList(list){
   const col = COLS.find(c => c[0] === sortKey) || COLS[0];
-  list.sort((a, b) => {
+  return list.sort((a, b) => {
     let x = col[2](a), y = col[2](b);
     if(sortKey === "pl"){ x = a.pl + "|" + a.sectionCode + "|" + String(a.tt).padStart(4, "0"); y = b.pl + "|" + b.sectionCode + "|" + String(b.tt).padStart(4, "0"); }
     if(x == null || x === "") return 1; if(y == null || y === "") return -1;
     return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "vi")) * sortDir;
   });
-  el.innerHTML = `<div class="panel">${filterHtml()}
-    <div class="row" style="margin-bottom:10px;justify-content:space-between">
-      <span class="muted">${fmtInt(list.length)} mỏ/điểm · ${fmt(list.reduce((s, m) => s + (m.dienTichBieu || 0), 0), 2)} ha theo Biểu · ${fmt(list.reduce((s, m) => s + (m.dienTichTinh != null && !m.canhBao.some(c => c.loai === "ngoai_tinh") ? m.dienTichTinh : 0), 0), 2)} ha tính từ tọa độ (không tính mỏ có tọa độ lỗi)</span>
-      <span class="row"><button class="btn sm" id="l-kmz">Tải KMZ theo bộ lọc</button><button class="btn sm" id="l-xlsx">Xuất Excel theo bộ lọc</button><button class="btn sm" id="l-map">Xem trên bản đồ</button></span>
+}
+function renderList(){
+  const el = $("#view-list");
+  const list = sortList(applyFilter(DB.mines));
+  const fCount = ["pl", "loai", "xa", "sec", "tt", "cb"].filter(k => F[k]).length;
+  el.innerHTML = `
+    <div class="toolbar list-toolbar">
+      <div class="lt-filters">${filterSelects()}</div>
+      <span class="toolbar-spacer"></span>
+      <button class="btn" id="l-map" title="Xem các mỏ đang lọc trên bản đồ">${icon("i-map", "ic-sm")} Bản đồ</button>
+      <button class="btn" id="l-kmz" title="Tải ranh giới các mỏ đang lọc dạng KMZ">Tải KMZ</button>
+      <button class="btn primary" id="l-xlsx" title="Xuất danh sách đang hiển thị ra Excel">Xuất Excel</button>
     </div>
-    <div class="tbl-wrap"><table class="t"><thead><tr>${COLS.map(c => `<th data-k="${c[0]}" class="${c[3] || ""}">${c[1]}${c[0] === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-    <tbody>${list.map(m => `<tr class="click" data-id="${m.id}">
-      <td>${m.pl}</td><td>${m.sectionCode ? esc(m.sectionCode) + "." : ""}${m.tt}</td><td>${esc(m.ten)}</td><td>${esc(m.xa.join("; "))}</td>
-      <td><span class="dot" style="background:${COLORS[m.loai]}"></span>${esc(m.loai)}</td><td class="small">${esc(m.secKind)}</td>
-      <td class="num">${fmt(m.dienTichBieu)}</td><td class="num">${fmt(m.dienTichTinh)}</td>
-      <td class="num">${m.parts.length ? m.parts.length + " / " + m.parts.reduce((s, p) => s + p.pts.length, 0) : '<span class="chip warn">chưa có</span>'}</td>
-      <td class="small">${esc(tinhTrang(m))}</td>
-      <td>${m.canhBao.length ? `<span class="chip ${m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat") ? "bad" : "warn"}" title="${esc(m.canhBao.map(c => c.msg).join("\n"))}">${m.canhBao.length}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="${COLS.length}" class="empty">Không có mỏ nào khớp bộ lọc. <a class="lnk" data-f-reset>Xóa lọc</a></td></tr>`}</tbody></table></div></div>`;
+    <div class="chip-row">${chipsHtml()}</div>
+    <div class="list-count">Hiển thị <strong>${fmtInt(list.length)}</strong> / ${fmtInt(DB.mines.length)} khu vực mỏ${list.length ? ` &nbsp;·&nbsp; Tổng diện tích: <strong>${fmt(sumDt(list), 2)}</strong> ha (theo Biểu; Biểu không ghi thì tính từ tọa độ)` : ""}${fCount ? "" : ""}</div>
+    <div class="panel table-panel"><div class="table-scroll"><table class="list-table">
+      <thead><tr><th class="num">#</th>${COLS.map(c => `<th class="sortable${c[3] ? " " + c[3] : ""}${c[0] === sortKey ? " sorted" : ""}" data-k="${c[0]}"${c[0] === sortKey && sortDir < 0 ? ' data-dir="desc"' : ""}>${c[1]}</th>`).join("")}</tr></thead>
+      <tbody>${list.map((m, i) => { const t = tinhTrang(m), xs = (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa); const np = m.parts.reduce((s, p) => s + p.pts.length, 0); return `<tr class="clickable" tabindex="0" data-id="${m.id}">
+        <td class="num" style="color:var(--text-3)">${i + 1}</td>
+        <td class="nowrap"><span class="badge pl-badge">${esc(maHien(m))}</span></td>
+        <td class="name-cell"><div class="proj-name-text">${esc(m.ten)}</div><div class="sub-line">${esc(m.secKind)}</div></td>
+        <td class="xa-cell">${esc(xs.length > 2 ? xs.slice(0, 2).join(", ") + " +" + (xs.length - 2) : xs.join(", ")) || '<span class="muted">—</span>'}</td>
+        <td><span class="dot" style="background:${COLORS[m.loai]}"></span>${esc(m.loai)}</td>
+        <td class="num">${fmt(dtQL(m))}</td>
+        <td class="num">${m.parts.length ? (m.kieu === "vung" ? "Vùng" : "Điểm") + ` <span class="muted">${np} đ.</span>` : '<span class="due soon">Chưa có</span>'}</td>
+        <td><span class="status-pill ${ttClass(t)}">${esc(t)}</span></td>
+        <td class="num">${m.canhBao.length ? `<span class="status-pill ${m.canhBao.some(c => c.loai === "ngoai_tinh" || c.loai === "tu_cat") ? "trehan" : "dang"}" title="${esc(m.canhBao.map(c => c.msg).join("\n"))}">${m.canhBao.length}</span>` : ""}</td></tr>`; }).join("") ||
+      `<tr><td colspan="${COLS.length + 1}"><div class="empty-note">Không tìm thấy mỏ phù hợp. Thử bỏ bớt bộ lọc.</div></td></tr>`}</tbody></table></div></div>`;
   bindFilter(el, renderList);
   $$("th[data-k]", el).forEach(th => th.onclick = () => { if(sortKey === th.dataset.k) sortDir = -sortDir; else { sortKey = th.dataset.k; sortDir = 1; } renderList(); });
-  $$("tr[data-id]", el).forEach(r => r.onclick = () => openDetail(r.dataset.id));
+  $$("tr[data-id]", el).forEach(r => activate(r, () => openDetail(r.dataset.id)));
   $("#l-kmz").onclick = () => exportKmz(list, "mo-khoang-san-loc");
   $("#l-xlsx").onclick = () => exportExcel(list);
   $("#l-map").onclick = () => show("map");
 }
 
-// ---------------- Chi tiết ----------------
-function openDetail(id){
+// ---------------- Giấy phép, thời hạn ----------------
+let licTab = "sap";
+function renderLicense(){
+  const el = $("#view-license"), M = DB.mines;
+  const coGP = M.filter(m => tdOf(m).thoiHan || tdOf(m).giayPhep);
+  const het = coGP.filter(m => hanGiayPhep(m) != null && hanGiayPhep(m) < 0);
+  const sap = coGP.filter(m => { const d = hanGiayPhep(m); return d != null && d >= 0 && d <= HAN_SAP; });
+  const con = coGP.filter(m => { const d = hanGiayPhep(m); return d != null && d > HAN_SAP; });
+  const khongHan = M.filter(m => /cấp phép/i.test(tinhTrang(m)) && !tdOf(m).thoiHan);
+  const tabs = [["het", "Đã hết hạn", het, "red"], ["sap", `Sắp hết hạn (≤ ${HAN_SAP} ngày)`, sap, "amber"], ["con", "Còn hạn", con, ""], ["khong", "Đã cấp phép, chưa nhập thời hạn", khongHan, ""]];
+  const cur = tabs.find(t => t[0] === licTab) || tabs[1];
+  const list = cur[2].slice().sort((a, b) => (hanGiayPhep(a) ?? 1e9) - (hanGiayPhep(b) ?? 1e9));
+  el.innerHTML = `
+    <div class="kpi-row kpi-row-4">${tabs.map(t => `<div class="kpi-card k-${t[0] === "het" ? (t[2].length ? "overdue" : "done") : t[0] === "sap" ? (t[2].length ? "warn" : "done") : t[0] === "con" ? "done" : "none"} clickable-insight${t[0] === licTab ? " is-sel" : ""}" data-tab="${t[0]}" role="button" tabindex="0">
+      <div class="kpi-head"><span class="kpi-badge">${icon(t[0] === "het" ? "i-alert-octagon" : t[0] === "sap" ? "i-clock" : t[0] === "con" ? "i-check-circle" : "i-calendar-clock")}</span><span class="kpi-label">${t[1]}</span></div>
+      <div class="kpi-value">${t[2].length}</div><div class="kpi-sub">mỏ</div></div>`).join("")}</div>
+    <div class="panel table-panel"><div class="table-scroll"><table class="list-table">
+      <thead><tr><th>Mã</th><th>Tên mỏ</th><th>Tổ chức, cá nhân</th><th>Số giấy phép</th><th>Ngày cấp</th><th>Thời hạn</th><th class="num">Còn (ngày)</th><th>Tình trạng</th></tr></thead>
+      <tbody>${list.map(m => { const t = tdOf(m), d = hanGiayPhep(m); return `<tr class="clickable" tabindex="0" data-id="${m.id}">
+        <td><span class="badge pl-badge">${esc(maHien(m))}</span></td><td class="name-cell">${esc(m.ten)}</td><td>${esc(t.toChuc || "—")}</td><td>${esc(t.giayPhep || "—")}</td>
+        <td>${fmtDate(t.ngayCap)}</td><td>${fmtDate(t.thoiHan) || '<span class="muted">chưa nhập</span>'}</td>
+        <td class="num">${d == null ? "" : `<span class="due-pill ${d < 0 ? "late" : d <= HAN_SAP ? "soon" : ""}">${d}</span>`}</td>
+        <td><span class="status-pill ${ttClass(tinhTrang(m))}">${esc(tinhTrang(m))}</span></td></tr>`; }).join("") ||
+      `<tr><td colspan="8"><div class="empty-note">Không có mỏ nào ở nhóm “${esc(cur[1])}”.<br><span class="muted">Nhập giấy phép, thời hạn ở mục “Theo dõi quản lý” trong chi tiết từng mỏ (Danh sách mỏ → bấm vào 1 mỏ).</span></div></td></tr>`}</tbody></table></div></div>`;
+  $$("[data-tab]", el).forEach(c => activate(c, () => { licTab = c.dataset.tab; renderLicense(); }));
+  $$("tr[data-id]", el).forEach(r => activate(r, () => openDetail(r.dataset.id)));
+}
+
+// ---------------- Chi tiết (ngăn kéo bên phải như chi tiết dự án) ----------------
+let detailTab = "info";
+const CB_TEN = { ngoai_tinh:"Tọa độ ngoài phạm vi tỉnh / lỗi gõ số", tu_cat:"Ranh giới tự cắt (thứ tự điểm đảo)", lech_dien_tich:"Diện tích tính lệch Biểu > 10%",
+  thieu_diem:"Chỉ có 2 điểm, chưa khép vùng", thieu_toa_do:"Thiếu / tọa độ không hợp lệ", sai_xa:"Xã ghi trong Biểu khác vị trí tọa độ" };
+function closeDetail(){ $("#modal-root").innerHTML = ""; document.body.classList.remove("modal-open"); }
+function openDetail(id, tab){
   const m = DB.byId[id]; if(!m) return;
-  const td = tdOf(m), dms = lsGet("ks_dms", false);
+  if(tab) detailTab = tab;
+  const td = tdOf(m), dms = lsGet("ks_dms", false), d = hanGiayPhep(m), t = tinhTrang(m);
   const ov = getOverlaps().filter(p => p.includes(m.id)).map(p => DB.byId[p[0] === m.id ? p[1] : p[0]]);
-  $("#drawer-body").innerHTML = `
-    <div class="row" style="justify-content:space-between"><span class="chip info">Phụ lục ${m.pl}${m.section ? " · " + esc(m.section) : ""} · TT ${m.tt}</span><button class="btn sm" id="d-close">Đóng ✕</button></div>
-    <h2 style="margin-top:10px">${esc(m.ten)}</h2>
-    <div class="row"><span class="chip"><span class="dot" style="background:${COLORS[m.loai]}"></span>${esc(m.loai)}</span><span class="chip ok">${esc(tinhTrang(m))}</span><span class="chip">${esc(m.secKind)}</span></div>
-    ${m.canhBao.map(c => `<div class="alert ${c.loai === "ngoai_tinh" || c.loai === "tu_cat" ? "bad" : "warn"}">⚠ ${esc(c.msg)}</div>`).join("")}
-    ${ov.length ? `<div class="alert info">Ranh giới chồng lấn với: ${ov.map(o => `<a class="lnk" data-open="${o.id}">${esc(o.pl + "." + o.tt + " " + o.ten)}</a>`).join("; ")}</div>` : ""}
-    <dl class="kv">
-      <dt>Xã, phường (theo Biểu)</dt><dd>${esc(m.xaText || m.xa.join("; ")) || "—"}</dd>
-      <dt>Xã, phường (theo tọa độ)</dt><dd>${esc((m.xaBanDo || []).join("; ")) || "—"}</dd>
-      <dt>Diện tích theo Biểu</dt><dd>${m.dienTichBieu != null ? fmt(m.dienTichBieu, 3) + " ha" : "—"}${m.dienTichPhuTro != null ? " (phụ trợ " + fmt(m.dienTichPhuTro, 2) + " ha)" : ""}</dd>
-      <dt>Diện tích tính từ tọa độ</dt><dd>${m.dienTichTinh != null ? fmt(m.dienTichTinh, 2) + " ha" + (m.lechDienTich != null ? ` <span class="muted">(lệch ${m.lechDienTich > 0 ? "+" : ""}${String(m.lechDienTich).replace(".", ",")}%)</span>` : "") : "—"}</dd>
-      ${m.tinhTrangBieu ? `<dt>Tình trạng (Biểu)</dt><dd>${esc(m.tinhTrangBieu)}</dd>` : ""}
-      ${m.mucTieu ? `<dt>Mục tiêu</dt><dd>${esc(m.mucTieu)}</dd>` : ""}
-      ${m.ghiChu ? `<dt>Ghi chú (Biểu)</dt><dd>${esc(m.ghiChu)}</dd>` : ""}
-      <dt>Nguồn</dt><dd class="small muted">Sheet “${esc(m.sheet)}”, dòng ${m.row}</dd>
-    </dl>
-    <div class="row"><button class="btn primary" id="d-map" ${m.parts.length ? "" : "disabled"}>Xem trên bản đồ</button>
-      <button class="btn" id="d-kmz" ${m.parts.length ? "" : "disabled"}>Tải KMZ mỏ này</button>
-      <button class="btn" id="d-copy" ${m.parts.length ? "" : "disabled"}>Sao chép tọa độ</button></div>
-    <h3>Theo dõi quản lý</h3>
-    <div class="form" id="d-form">
-      <label>Tình trạng<select name="tinhTrang"><option value="">— Chưa cập nhật —</option>${TINH_TRANG.map(t => `<option${td.tinhTrang === t ? " selected" : ""}>${t}</option>`).join("")}</select></label>
-      <label>Tổ chức, cá nhân<input name="toChuc" value="${esc(td.toChuc)}"></label>
-      <label>Số giấy phép / quyết định<input name="giayPhep" value="${esc(td.giayPhep)}"></label>
-      <label>Ngày cấp<input type="date" name="ngayCap" value="${esc(td.ngayCap)}"></label>
-      <label>Thời hạn đến<input type="date" name="thoiHan" value="${esc(td.thoiHan)}"></label>
-      <label>Công suất / trữ lượng<input name="congSuat" value="${esc(td.congSuat)}"></label>
-      <label class="full">Ghi chú theo dõi<textarea name="ghiChu" rows="2">${esc(td.ghiChu)}</textarea></label>
-    </div>
-    <div class="row" style="margin-top:8px"><button class="btn primary" id="d-save">Lưu theo dõi</button>${td.capNhat ? `<span class="muted small">Cập nhật lần cuối ${esc(td.capNhat)}</span>` : ""}</div>
-    <h3>Tọa độ điểm góc <span class="muted small">(VN-2000, KTT 104°00', múi chiếu 3°; WGS84 tính theo tham số 7 bước)</span>
-      <label class="small" style="font-weight:400;margin-left:10px"><input type="checkbox" id="d-dms"${dms ? " checked" : ""}> độ-phút-giây</label></h3>
-    ${m.parts.map(p => `<p><b>${esc(p.label || "Ranh giới")}</b> — ${p.pts.length} điểm${p.dienTich != null ? " · Biểu " + fmt(p.dienTich, 3) + " ha" : ""}${p.dienTichTinh != null ? " · tính " + fmt(p.dienTichTinh, 2) + " ha" : ""}</p>
-      <table class="t"><tr><th>Điểm</th><th class="num">X (m)</th><th class="num">Y (m)</th><th class="num">Vĩ độ</th><th class="num">Kinh độ</th></tr>
-      ${p.pts.map(pt => `<tr><td>${esc(pt.ten)}</td><td class="num">${fmt(pt.x, 3)}</td><td class="num">${fmt(pt.y, 3)}</td><td class="num">${dms ? K.toDms(pt.lat) : pt.lat.toFixed(7)}</td><td class="num">${dms ? K.toDms(pt.lon) : pt.lon.toFixed(7)}</td></tr>`).join("")}</table>`).join("") || '<p class="muted">Biểu chưa có tọa độ.</p>'}`;
-  $("#drawer").classList.add("open"); $("#drawer-mask").classList.add("open");
+  const np = m.parts.reduce((s, p) => s + p.pts.length, 0);
+  const TABS = [["info", "Thông tin"], ["theodoi", "Theo dõi quản lý"], ["toado", `Tọa độ (${np})`], ["canhbao", `Cảnh báo${m.canhBao.length + ov.length ? ` <span class="tab-count">${m.canhBao.length + ov.length}</span>` : ""}`]];
+  if(!TABS.some(x => x[0] === detailTab)) detailTab = "info";
+  $("#modal-root").innerHTML = `
+    <div class="overlay drawer-overlay" id="overlay">
+      <div class="modal drawer" role="dialog" aria-label="Chi tiết mỏ" tabindex="-1">
+        <div class="modal-head">
+          <div><h2>${esc(m.ten)}</h2>
+            <div class="meta">Phụ lục ${esc(m.pl)}${m.section ? " · " + esc(m.section) : ""} · TT ${esc(String(m.tt))} · ${esc(m.loai)} · ${esc((m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa).join(", ") || "chưa xác định xã")}</div></div>
+          <button class="close-x" id="d-close" aria-label="Đóng">&times;</button>
+        </div>
+        <div class="drawer-summary">
+          <span class="status-pill ${ttClass(t)}">${esc(t)}</span>
+          <span class="sum-item">Diện tích: <strong>${dtQL(m) ? fmt(dtQL(m), 2) + " ha" : "—"}</strong></span>
+          <span class="sum-item">Ranh giới: <strong>${m.parts.length ? (m.kieu === "vung" ? m.parts.length + " vùng" : "điểm") + " · " + np + " điểm góc" : "chưa có tọa độ"}</strong></span>
+          ${td.thoiHan ? `<span class="sum-item">Giấy phép đến: <strong>${fmtDate(td.thoiHan)}</strong> <span class="due ${d < 0 ? "late" : d <= HAN_SAP ? "soon" : ""}">(${d < 0 ? "quá " + (-d) : "còn " + d} ngày)</span></span>` : ""}
+          ${m.canhBao.length ? `<span class="sum-item due late">${m.canhBao.length} cảnh báo dữ liệu</span>` : ""}
+        </div>
+        <div class="drawer-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${k === detailTab ? "active" : ""}">${l}</button>`).join("")}</div>
+        <div class="modal-body">
+          <section class="drawer-pane" data-pane="info">
+            <dl class="kv">
+              <dt>Tên mỏ, vị trí</dt><dd>${esc(m.ten)}</dd>
+              <dt>Loại khoáng sản</dt><dd><span class="dot" style="background:${COLORS[m.loai]}"></span>${esc(m.loai)}</dd>
+              <dt>Nhóm quy hoạch</dt><dd>${esc(m.secKind)}${m.section ? ` <span class="muted">(${esc(m.section)})</span>` : ""}</dd>
+              <dt>Xã, phường (theo Biểu)</dt><dd>${esc(m.xaText || m.xa.join("; ")) || "—"}</dd>
+              <dt>Xã, phường (theo tọa độ)</dt><dd>${esc((m.xaBanDo || []).join("; ")) || "—"}</dd>
+              <dt>Diện tích theo Biểu</dt><dd>${m.dienTichBieu != null ? fmt(m.dienTichBieu, 3) + " ha" : "—"}${m.dienTichPhuTro != null ? " (phụ trợ " + fmt(m.dienTichPhuTro, 2) + " ha)" : ""}</dd>
+              <dt>Diện tích tính từ tọa độ</dt><dd>${m.dienTichTinh != null ? fmt(m.dienTichTinh, 2) + " ha" + (m.lechDienTich != null ? ` <span class="muted">(lệch ${m.lechDienTich > 0 ? "+" : ""}${String(m.lechDienTich).replace(".", ",")}%)</span>` : "") : "—"}</dd>
+              ${m.tinhTrangBieu ? `<dt>Tình trạng (Biểu)</dt><dd>${esc(m.tinhTrangBieu)}</dd>` : ""}
+              ${m.mucTieu ? `<dt>Mục tiêu</dt><dd>${esc(m.mucTieu)}</dd>` : ""}
+              ${m.ghiChu ? `<dt>Ghi chú (Biểu)</dt><dd>${esc(m.ghiChu)}</dd>` : ""}
+              <dt>Nguồn</dt><dd class="muted">${esc(RAW.nguon || "")} — sheet “${esc(m.sheet)}”, dòng ${m.row}</dd>
+            </dl>
+          </section>
+          <section class="drawer-pane" data-pane="theodoi">
+            <div class="field-grid" id="d-form">
+              <div><label>Tình trạng quản lý</label><select name="tinhTrang"><option value="">— Chưa cập nhật —</option>${TINH_TRANG.map(x => `<option${td.tinhTrang === x ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+              <div><label>Tổ chức, cá nhân</label><input type="text" name="toChuc" value="${esc(td.toChuc)}"></div>
+              <div><label>Số giấy phép / quyết định</label><input type="text" name="giayPhep" value="${esc(td.giayPhep)}"></div>
+              <div><label>Công suất / trữ lượng</label><input type="text" name="congSuat" value="${esc(td.congSuat)}"></div>
+              <div><label>Ngày cấp</label><input type="date" name="ngayCap" value="${esc(td.ngayCap)}"></div>
+              <div><label>Thời hạn đến</label><input type="date" name="thoiHan" value="${esc(td.thoiHan)}"></div>
+              <div style="grid-column:1/-1"><label>Ghi chú theo dõi</label><textarea name="ghiChu" rows="3">${esc(td.ghiChu)}</textarea></div>
+            </div>
+            ${td.capNhat ? `<p class="muted" style="font-size:12px">Cập nhật lần cuối ${esc(td.capNhat)} — lưu trên trình duyệt này; sao lưu ở mục Dữ liệu, sao lưu.</p>` : `<p class="muted" style="font-size:12px">Thông tin lưu trên trình duyệt này; sao lưu định kỳ ở mục Dữ liệu, sao lưu.</p>`}
+          </section>
+          <section class="drawer-pane" data-pane="toado">
+            <div class="toolbar" style="margin-bottom:8px"><span class="muted" style="font-size:12.5px">VN-2000, KTT 104°00', múi chiếu 3°; WGS84 tính theo 7 tham số.</span><span class="toolbar-spacer"></span>
+              <label class="chk-inline"><input type="checkbox" id="d-dms"${dms ? " checked" : ""}> Độ-phút-giây</label>
+              <button class="btn small" id="d-copy" ${m.parts.length ? "" : "disabled"}>Sao chép bảng</button></div>
+            ${m.parts.map(p => `<h4 class="pane-sub">${esc(p.label || "Ranh giới")} <span class="muted">— ${p.pts.length} điểm${p.dienTich != null ? " · Biểu " + fmt(p.dienTich, 3) + " ha" : ""}${p.dienTichTinh != null ? " · tính " + fmt(p.dienTichTinh, 2) + " ha" : ""}</span></h4>
+              <table class="coord-table"><thead><tr><th>Điểm</th><th class="num">X (m)</th><th class="num">Y (m)</th><th class="num">Vĩ độ</th><th class="num">Kinh độ</th></tr></thead><tbody>
+              ${p.pts.map(pt => `<tr><td>${esc(pt.ten)}</td><td class="num">${fmt(pt.x, 3)}</td><td class="num">${fmt(pt.y, 3)}</td><td class="num">${dms ? K.toDms(pt.lat) : pt.lat.toFixed(7)}</td><td class="num">${dms ? K.toDms(pt.lon) : pt.lon.toFixed(7)}</td></tr>`).join("")}</tbody></table>`).join("") || '<div class="empty-note">Biểu chưa có tọa độ cho khu vực này.</div>'}
+          </section>
+          <section class="drawer-pane" data-pane="canhbao">
+            ${m.canhBao.map(c => `<div class="inline-warn ${c.loai === "ngoai_tinh" || c.loai === "tu_cat" ? "danger" : ""}"><strong>${esc(CB_TEN[c.loai] || c.loai)}:</strong> ${esc(c.msg)}</div>`).join("")}
+            ${ov.length ? `<div class="inline-warn">Ranh giới chồng lấn với: ${ov.map(o => `<a href="#" class="lnk" data-open="${o.id}">${esc(maHien(o) + " " + o.ten)}</a>`).join("; ")}</div>` : ""}
+            ${!m.canhBao.length && !ov.length ? '<div class="empty-note">Không phát hiện vấn đề với dữ liệu tọa độ của khu vực này.</div>' : ""}
+          </section>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" id="d-map" ${m.parts.length ? "" : "disabled"}>${icon("i-map", "ic-sm")} Xem trên bản đồ</button>
+          <button class="btn" id="d-kmz" ${m.parts.length ? "" : "disabled"}>Tải KMZ</button>
+          <span style="flex:1"></span>
+          <button class="btn primary" id="d-save">Lưu theo dõi</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.classList.add("modal-open");
+  const root = $("#modal-root");
+  const setTab = k => { detailTab = k; $$(".drawer-tabs button", root).forEach(b => b.classList.toggle("active", b.dataset.tab === k)); $$(".drawer-pane", root).forEach(p => p.classList.toggle("active", p.dataset.pane === k)); };
+  setTab(detailTab);
+  $$(".drawer-tabs button", root).forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  const ovl = $("#overlay"); let down = false;
+  ovl.addEventListener("mousedown", e => down = e.target === ovl); ovl.addEventListener("click", e => { if(e.target === ovl && down) closeDetail(); });
   $("#d-close").onclick = closeDetail;
-  $$("[data-open]", $("#drawer")).forEach(a => a.onclick = () => openDetail(a.dataset.open));
+  $$("[data-open]", root).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open, "info"); });
   $("#d-dms").onchange = e => { lsSet("ks_dms", e.target.checked); openDetail(id); };
   $("#d-map").onclick = () => { closeDetail(); focusId = m.id; show("map"); };
   $("#d-kmz").onclick = () => exportKmz([m], m.pl + "-" + m.tt + "-" + slug(m.ten));
@@ -310,12 +537,12 @@ function openDetail(id){
   };
   $("#d-save").onclick = () => {
     const v = {}; $$("#d-form [name]").forEach(i => { if(i.value.trim()) v[i.name] = i.value.trim(); });
-    if(v.ngayCap && v.thoiHan && v.thoiHan < v.ngayCap){ toast("Thời hạn đến phải sau ngày cấp", true); return; }
+    if(v.ngayCap && v.thoiHan && v.thoiHan < v.ngayCap){ setTab("theodoi"); toast("Thời hạn đến phải sau ngày cấp", true); return; }
     v.capNhat = new Date().toLocaleString("vi-VN");
-    TD[m.id] = v; lsSet(LS_TD, TD); toast("Đã lưu theo dõi mỏ"); openDetail(id); if(current !== "map") render();
+    TD[m.id] = v; lsSet(LS_TD, TD); toast("Đã lưu theo dõi mỏ"); updateLicenseCount(); openDetail(id); if(current !== "map") render();
   };
+  $(".modal.drawer", root).focus();
 }
-function closeDetail(){ $("#drawer").classList.remove("open"); $("#drawer-mask").classList.remove("open"); }
 
 // ---------------- Bản đồ ----------------
 let MAP = null, mineLayer = null, xaLayer = null, vxLayer = null, focusId = null, layerById = {};
@@ -323,13 +550,18 @@ const hiddenLoai = new Set();
 function renderMap(){
   const el = $("#view-map");
   if(!window.L){
-    el.innerHTML = '<div class="panel empty">Đang tải thư viện bản đồ...</div>';
-    loadLib("L").then(() => current === "map" && renderMap()).catch(e => el.innerHTML = `<div class="panel empty">${esc(e.message)} <button class="btn" onclick="renderMap()">Thử lại</button></div>`);
+    el.innerHTML = '<div class="panel"><div class="empty-note"><span class="spinner"></span>Đang tải bản đồ...</div></div>';
+    loadLib("L").then(() => current === "map" && renderMap()).catch(e => el.innerHTML = `<div class="panel"><div class="empty-note" style="color:var(--red)">${esc(e.message)}</div><div style="text-align:center"><button class="btn" onclick="renderMap()">Thử lại</button></div></div>`);
     return;
   }
   if(!MAP){
-    el.innerHTML = `<div class="map-layout"><div class="map-side" id="map-side"></div><div id="map-canvas"></div></div>`;
-    MAP = L.map("map-canvas", { preferCanvas: false }).setView([21.2, 104.0], 9);
+    el.innerHTML = `<div class="panel map-panel">
+      <div class="toolbar map-toolbar" id="map-toolbar"></div>
+      <div class="chip-row" id="map-chips"></div>
+      <div class="map-legend" id="map-legend"></div>
+      <div id="map-canvas"></div>
+      <div id="map-note" class="muted" style="font-size:12px; margin-top:8px"></div></div>`;
+    MAP = L.map("map-canvas").setView([21.2, 104.0], 9);
     const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
     const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Esri, Maxar" });
     const lbl = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
@@ -347,21 +579,22 @@ function renderMap(){
   } else setTimeout(() => MAP.invalidateSize(), 50);
   drawMines();
 }
-function mapSideHtml(list){
-  const loais = uniq(DB.mines.map(m => m.loai));
-  return filterHtml() + `<div class="muted small">${fmtInt(list.length)} mỏ/điểm có tọa độ khớp bộ lọc</div>
-    <div class="row" style="margin:8px 0"><button class="btn sm" id="m-fit">Thu phóng vừa</button><button class="btn sm primary" id="m-kmz">Tải KMZ đang hiển thị</button></div>
-    <div class="legend"><b class="small">Chú giải (bấm để ẩn/hiện)</b>${loais.map(l => `<label><input type="checkbox" data-loai="${esc(l)}"${hiddenLoai.has(l) ? "" : " checked"}><span class="dot" style="background:${COLORS[l]}"></span>${esc(l)}</label>`).join("")}</div>
-    <p class="muted small">Phóng to ≥ 15 để hiện số hiệu điểm góc. Ranh giới vẽ từ tọa độ VN-2000 của Biểu, chuyển sang WGS84.</p>`;
-}
 function drawMines(){
-  const list = applyFilter(DB.mines).filter(m => m.parts.length && !hiddenLoai.has(m.loai) && !m.canhBao.some(c => c.loai === "ngoai_tinh" && /kiểm tra lỗi gõ/.test(c.msg)));
-  const bad = applyFilter(DB.mines).filter(m => m.canhBao.some(c => c.loai === "ngoai_tinh" && /kiểm tra lỗi gõ/.test(c.msg)));
-  const side = $("#map-side");
-  side.innerHTML = mapSideHtml(list) + (bad.length ? `<div class="alert warn small">${bad.length} mỏ có điểm tọa độ sai (ngoài tỉnh) không vẽ: ${bad.map(m => `<a class="lnk" data-open="${m.id}">${m.pl}.${m.tt}</a>`).join(", ")}</div>` : "");
-  bindFilter(side, drawMines);
-  $$("[data-loai]", side).forEach(c => c.onchange = () => { c.checked ? hiddenLoai.delete(c.dataset.loai) : hiddenLoai.add(c.dataset.loai); drawMines(); });
-  $$("[data-open]", side).forEach(a => a.onclick = () => openDetail(a.dataset.open));
+  const loiGo = m => m.canhBao.some(c => c.loai === "ngoai_tinh" && /kiểm tra lỗi gõ/.test(c.msg));
+  const all = applyFilter(DB.mines);
+  const list = all.filter(m => m.parts.length && !hiddenLoai.has(m.loai) && !loiGo(m));
+  const bad = all.filter(loiGo);
+  const loais = uniq(all.filter(m => m.parts.length).map(m => m.loai));
+  $("#map-toolbar").innerHTML = `<div class="lt-filters">${filterSelects()}</div><span class="toolbar-spacer"></span>
+    <button class="btn" id="m-fit">Thu phóng vừa</button><button class="btn primary" id="m-kmz">Tải KMZ đang hiển thị</button>`;
+  $("#map-chips").innerHTML = chipsHtml();
+  $("#map-legend").innerHTML = `<span class="muted">Loại khoáng sản (bấm để ẩn/hiện):</span>` + loais.map(l => `<label class="legend-item${hiddenLoai.has(l) ? " off" : ""}"><input type="checkbox" data-loai="${esc(l)}"${hiddenLoai.has(l) ? "" : " checked"}><span class="dot" style="background:${COLORS[l]}"></span>${esc(l)}</label>`).join("");
+  $("#map-note").innerHTML = `Hiển thị <strong>${fmtInt(list.length)}</strong> khu vực có tọa độ khớp bộ lọc. Phóng to từ mức 15 để hiện số hiệu điểm góc.` +
+    (bad.length ? ` <span class="due late">${bad.length} khu vực có điểm tọa độ sai (ngoài tỉnh) không vẽ: ${bad.map(m => `<a href="#" class="lnk" data-open="${m.id}">${esc(maHien(m))}</a>`).join(", ")}</span>` : "");
+  const pnl = $("#view-map");
+  bindFilter(pnl, drawMines);
+  $$("[data-loai]", pnl).forEach(c => c.onchange = () => { c.checked ? hiddenLoai.delete(c.dataset.loai) : hiddenLoai.add(c.dataset.loai); drawMines(); });
+  $$("[data-open]", pnl).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open, "canhbao"); });
   if(mineLayer) MAP.removeLayer(mineLayer);
   mineLayer = L.featureGroup(); layerById = {};
   list.forEach(m => {
@@ -370,10 +603,10 @@ function drawMines(){
       if(p.kieu === "vung") L.polygon(p.pts.map(q => [q.lat, q.lon]), { color, weight: 2, fillOpacity: 0.3 }).addTo(g);
       else p.pts.forEach(q => L.circleMarker([q.lat, q.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 1 }).addTo(g));
     });
-    g.bindTooltip(esc(m.pl + "." + m.tt + " " + m.ten), { sticky: true });
-    g.bindPopup(() => `<b>${esc(m.ten)}</b><br><span class="small">${esc(m.loai)} · ${esc(m.xa.join("; "))}<br>Phụ lục ${m.pl} — ${esc(m.secKind)}<br>
-      ${m.dienTichBieu != null ? "Diện tích Biểu: " + fmt(m.dienTichBieu) + " ha<br>" : ""}${m.dienTichTinh != null ? "Diện tích tính: " + fmt(m.dienTichTinh) + " ha<br>" : ""}Tình trạng: ${esc(tinhTrang(m))}</span><br>
-      <button class="btn sm" onclick="openDetail('${m.id}')">Chi tiết</button> <button class="btn sm" onclick="exportKmz([DB.byId['${m.id}']],'${m.pl}-${m.tt}')">KMZ</button>`);
+    g.bindTooltip(esc(maHien(m) + " " + m.ten), { sticky: true });
+    g.bindPopup(() => `<div class="map-pop"><b>${esc(m.ten)}</b><div class="muted">${esc(m.loai)} · ${esc((m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa).join("; "))}</div>
+      <div>Phụ lục ${m.pl} — ${esc(m.secKind)}</div>${dtQL(m) ? `<div>Diện tích: ${fmt(dtQL(m))} ha</div>` : ""}<div>Tình trạng: ${esc(tinhTrang(m))}</div>
+      <div style="margin-top:6px"><button class="btn small primary" onclick="openDetail('${m.id}')">Chi tiết</button> <button class="btn small" onclick="exportKmz([DB.byId['${m.id}']],'${m.pl}-${m.tt}')">KMZ</button></div></div>`);
     g.addTo(mineLayer); layerById[m.id] = g;
   });
   mineLayer.addTo(MAP);
@@ -397,28 +630,65 @@ function drawVertexLabels(){
   });
 }
 
+// ---------------- Theo xã, phường ----------------
+let xaSort = "n";
+function renderXa(){
+  const el = $("#view-xa");
+  const M = DB.mines.filter(m => m.pl !== "5H");
+  const g = groupBy(M, m => (m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa.map(xaChuan).filter(Boolean)));
+  const rows = XA_LIST.map(x => { const l = g[x.ten] || []; const gl = groupBy(l, m => m.loai); const loai = Object.keys(gl).sort((a, b) => gl[b].length - gl[a].length);
+    return { ten: x.ten, n: l.length, dt: sumDt(l), loai, gl, gp: l.filter(m => /cấp phép/i.test(tinhTrang(m))).length, cb: l.filter(m => m.canhBao.length).length }; });
+  rows.sort((a, b) => xaSort === "ten" ? a.ten.localeCompare(b.ten, "vi") : xaSort === "dt" ? b.dt - a.dt : b.n - a.n);
+  const coMo = rows.filter(r => r.n).length, max = Math.max(1, ...rows.map(r => r.n));
+  el.innerHTML = `
+    <div class="toolbar"><span class="muted">${coMo}/${rows.length} xã, phường có khu vực mỏ, điểm khoáng sản (không tính PL 5H). Mỏ nằm trên nhiều xã được tính ở mỗi xã.</span>
+      <span class="toolbar-spacer"></span>
+      <div class="seg" role="group" aria-label="Sắp xếp"><button type="button" data-s="n" class="${xaSort === "n" ? "on" : ""}">Nhiều mỏ</button><button type="button" data-s="dt" class="${xaSort === "dt" ? "on" : ""}">Diện tích</button><button type="button" data-s="ten" class="${xaSort === "ten" ? "on" : ""}">Tên A–Z</button></div>
+      <button class="btn" id="xa-xlsx">Xuất Excel</button></div>
+    <div class="panel table-panel"><div class="table-scroll"><table class="list-table">
+      <thead><tr><th class="num">#</th><th>Xã, phường</th><th class="num">Số mỏ</th><th style="width:22%"></th><th class="num">Diện tích (ha)</th><th>Loại khoáng sản</th><th class="num">Đã cấp phép</th><th class="num">Cảnh báo</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr class="clickable${r.n ? "" : " row-dim"}" tabindex="0" data-xa="${esc(r.ten)}">
+        <td class="num" style="color:var(--text-3)">${i + 1}</td><td class="name-cell">${esc(r.ten)}</td><td class="num"><strong>${r.n || ""}</strong></td>
+        <td><div class="progress-bar"><div style="width:${r.n / max * 100}%"></div></div></td>
+        <td class="num">${r.n ? fmt(r.dt, 2) : ""}</td>
+        <td>${r.loai.slice(0, 3).map(l => `<span class="loai-tag"><span class="dot" style="background:${COLORS[l]}"></span>${esc(l)} ${r.gl[l].length}</span>`).join("")}${r.loai.length > 3 ? `<span class="muted"> +${r.loai.length - 3}</span>` : ""}</td>
+        <td class="num">${r.gp || ""}</td><td class="num">${r.cb ? `<span class="status-pill dang">${r.cb}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
+  $$("[data-s]", el).forEach(b => b.onclick = () => { xaSort = b.dataset.s; renderXa(); });
+  $$("tr[data-xa]", el).forEach(r => activate(r, () => goList({ xa: r.dataset.xa })));
+  $("#xa-xlsx").onclick = () => withXlsx(() => {
+    const a = [["STT", "Xã, phường", "Số mỏ", "Diện tích (ha)", "Loại khoáng sản", "Đã cấp phép", "Có cảnh báo"]];
+    rows.forEach((r, i) => a.push([i + 1, r.ten, r.n, r.n ? Math.round(r.dt * 100) / 100 : "", r.loai.map(l => l + " (" + r.gl[l].length + ")").join("; "), r.gp, r.cb]));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), "Theo xa"); XLSX.writeFile(wb, "mo-khoang-san-theo-xa-" + today() + ".xlsx");
+  });
+}
+
 // ---------------- Rà soát dữ liệu ----------------
-const CB_TEN = { ngoai_tinh:"Tọa độ ngoài phạm vi tỉnh / lỗi gõ số", tu_cat:"Ranh giới tự cắt (thứ tự điểm đảo)", lech_dien_tich:"Diện tích tính lệch Biểu > 10%",
-  thieu_diem:"Chỉ có 2 điểm, chưa khép vùng", thieu_toa_do:"Thiếu / tọa độ không hợp lệ", sai_xa:"Xã ghi trong Biểu khác vị trí tọa độ" };
 function renderReview(){
   const el = $("#view-review");
   const groups = {};
   DB.mines.forEach(m => m.canhBao.forEach(c => (groups[c.loai] = groups[c.loai] || []).push({ m, c })));
   const ov = getOverlaps().map(p => [DB.byId[p[0]], DB.byId[p[1]]]).filter(p => p[0].pl !== "5H" && p[1].pl !== "5H");
   const order = ["ngoai_tinh", "tu_cat", "thieu_toa_do", "lech_dien_tich", "thieu_diem", "sai_xa"];
-  el.innerHTML = `<div class="panel"><h2>Rà soát dữ liệu tọa độ trong Biểu</h2>
-    <p class="muted small">Kiểm tra tự động: tọa độ ngoài phạm vi tỉnh (thường do gõ thiếu/thừa chữ số), ranh giới tự cắt, diện tích tính từ tọa độ lệch so với Biểu,
-    xã ghi trong Biểu khác xã chứa tọa độ (theo địa giới 75 xã, phường), các khu vực có ranh giới chồng lấn nhau (không tính PL 5H). Kết quả để rà soát, đối chiếu hồ sơ gốc — không tự sửa dữ liệu.</p>
-    <div class="kpis">${order.map(k => `<div class="kpi ${groups[k] ? "warn" : ""}"><div class="v">${(groups[k] || []).length}</div><div class="l">${CB_TEN[k]}</div></div>`).join("")}
-      <div class="kpi ${ov.length ? "warn" : ""}"><div class="v">${ov.length}</div><div class="l">Cặp khu vực chồng lấn ranh giới</div></div></div>
-    <button class="btn" id="r-xlsx">Xuất Excel kết quả rà soát</button></div>
-    ${order.filter(k => groups[k]).map(k => `<div class="panel"><h2>${CB_TEN[k]} (${groups[k].length})</h2><div class="tbl-wrap" style="max-height:420px"><table class="t">
-      <tr><th>PL</th><th>TT</th><th>Tên mỏ</th><th>Nội dung</th><th>Dòng Excel</th></tr>
-      ${groups[k].map(({ m, c }) => `<tr class="click" data-id="${m.id}"><td>${m.pl}</td><td>${m.sectionCode ? m.sectionCode + "." : ""}${m.tt}</td><td>${esc(m.ten)}</td><td>${esc(c.msg)}</td><td class="small muted">${esc(m.sheet)} · ${m.row}</td></tr>`).join("")}</table></div></div>`).join("")}
-    <div class="panel"><h2>Khu vực chồng lấn ranh giới (${ov.length})</h2>${ov.length ? `<div class="tbl-wrap" style="max-height:420px"><table class="t"><tr><th>Khu vực 1</th><th>Khu vực 2</th></tr>
-      ${ov.map(p => `<tr>${p.map(m => `<td><a class="lnk" data-open="${m.id}">${m.pl}.${m.sectionCode ? m.sectionCode + "." : ""}${m.tt}</a> ${esc(m.ten)}</td>`).join("")}</tr>`).join("")}</table></div>` : '<p class="muted">Không có.</p>'}</div>`;
-  $$("tr[data-id]", el).forEach(r => r.onclick = () => openDetail(r.dataset.id));
-  $$("[data-open]", el).forEach(a => a.onclick = () => openDetail(a.dataset.open));
+  const tone = k => ["ngoai_tinh", "tu_cat"].includes(k) ? "overdue" : "warn";
+  el.innerHTML = `
+    <div class="kpi-row">
+      <div class="section-label">Kết quả kiểm tra tự động</div>
+      ${order.map(k => `<div class="kpi-card k-${groups[k] ? tone(k) : "done"} clickable-insight" data-jump="${k}" role="button" tabindex="0">
+        <div class="kpi-head"><span class="kpi-badge">${icon(tone(k) === "overdue" ? "i-alert-octagon" : "i-alert-triangle")}</span><span class="kpi-label">${CB_TEN[k]}</span></div>
+        <div class="kpi-value">${(groups[k] || []).length}</div><div class="kpi-sub">khu vực</div></div>`).join("")}
+    </div>
+    <div class="card"><div class="card-row"><div><h3 class="card-title">Phạm vi kiểm tra</h3>
+      <p class="card-sub" style="margin:0">Tọa độ ngoài phạm vi tỉnh (thường do gõ thiếu/thừa chữ số), ranh giới tự cắt, diện tích tính từ tọa độ lệch so với Biểu, xã ghi trong Biểu khác xã chứa tọa độ
+      (theo địa giới 75 xã, phường), các khu vực có ranh giới chồng lấn (không tính PL 5H: <strong>${ov.length}</strong> cặp). Kết quả để đối chiếu hồ sơ gốc — phần mềm không tự sửa dữ liệu.</p></div>
+      <button class="btn primary" id="r-xlsx">Xuất Excel kết quả rà soát</button></div></div>
+    ${order.filter(k => groups[k]).map(k => `<div class="panel" id="rv-${k}"><h3>${icon(tone(k) === "overdue" ? "i-alert-octagon" : "i-alert-triangle")}${CB_TEN[k]} <span class="alert-count">${groups[k].length}</span></h3>
+      <div class="table-scroll" style="max-height:420px"><table class="list-table"><thead><tr><th>Mã</th><th>Tên mỏ</th><th>Nội dung</th><th>Vị trí trong Excel</th></tr></thead><tbody>
+      ${groups[k].map(({ m, c }) => `<tr class="clickable" tabindex="0" data-id="${m.id}"><td><span class="badge pl-badge">${esc(maHien(m))}</span></td><td class="name-cell">${esc(m.ten)}</td><td>${esc(c.msg)}</td><td class="muted">${esc(m.sheet)} · dòng ${m.row}</td></tr>`).join("")}</tbody></table></div></div>`).join("")}
+    <div class="panel" id="rv-overlap"><h3>${icon("i-layers")}Khu vực chồng lấn ranh giới <span class="alert-count">${ov.length}</span></h3>${ov.length ? `<div class="table-scroll" style="max-height:420px"><table class="list-table"><thead><tr><th>Khu vực 1</th><th>Khu vực 2</th></tr></thead><tbody>
+      ${ov.map(p => `<tr>${p.map(m => `<td><a href="#" class="lnk" data-open="${m.id}">${esc(maHien(m))}</a> ${esc(m.ten)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<div class="empty-note">Không có.</div>'}</div>`;
+  $$("tr[data-id]", el).forEach(r => activate(r, () => openDetail(r.dataset.id, "canhbao")));
+  $$("[data-open]", el).forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.open, "canhbao"); });
+  $$("[data-jump]", el).forEach(c => activate(c, () => { const t = $("#rv-" + c.dataset.jump); if(t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }));
   $("#r-xlsx").onclick = () => withXlsx(() => {
     const wb = XLSX.utils.book_new();
     const rows = [["Phụ lục", "Mục", "TT", "Tên mỏ", "Loại cảnh báo", "Nội dung", "Sheet", "Dòng"]];
@@ -436,7 +706,11 @@ function exportKmz(list, name){
   const theoDoi = {}; list.forEach(m => theoDoi[m.id] = { tinhTrang: tinhTrang(m) });
   const bytes = K.buildKmz(list, { ten: list.length === 1 ? list[0].ten : "Mỏ khoáng sản tỉnh Sơn La (" + list.length + ")", colors: COLORS, theoDoi, diemGoc: true });
   download(name + ".kmz", new Blob([bytes], { type: "application/vnd.google-earth.kmz" }));
-  toast("Đã tạo KMZ " + list.length + " mỏ/điểm — mở bằng Google Earth, QGIS hoặc tải lên Google My Maps");
+  toast("Đã tạo KMZ " + list.length + " mỏ/điểm — mở bằng Google Earth, QGIS hoặc Google My Maps");
+}
+function exportKmzLoai(){
+  const list = DB.mines.filter(m => m.parts.length); const theoDoi = {}; list.forEach(m => theoDoi[m.id] = { tinhTrang: tinhTrang(m) });
+  download("mo-khoang-san-theo-loai-" + today() + ".kmz", new Blob([K.buildKmz(list, { ten: "Mỏ khoáng sản tỉnh Sơn La — theo loại", nhomTheo: "loai", colors: COLORS, theoDoi, diemGoc: true })]));
 }
 function withXlsx(fn){ loadLib("XLSX").then(fn).catch(e => toast(e.message, true)); }
 function exportExcel(list){
@@ -463,24 +737,24 @@ function renderTool(){
   if(el.dataset.ready){ if(TOOL_MAP) setTimeout(() => TOOL_MAP.invalidateSize(), 50); return; }
   el.dataset.ready = 1;
   const kttOpt = [[103, "103°00' (Điện Biên, Lai Châu)"], [104, "104°00' (Sơn La)"], [104.5, "104°30'"], [104.75, "104°45' (Lào Cai, Yên Bái)"], [105, "105°00'"], [105.5, "105°30'"], [106, "106°00' (Hòa Bình)"], [106.5, "106°30'"], [107, "107°00'"], [107.75, "107°45'"], [108.5, "108°30'"]];
-  el.innerHTML = `<div class="grid g2">
-  <div class="panel"><h2>Tạo ranh giới KMZ từ tọa độ điểm góc</h2>
-    <p class="muted small">Dán bảng tọa độ từ Word/Excel/PDF (mỗi dòng: <b>tên điểm, X, Y</b> — cách nhau bằng Tab, dấu chấm phẩy hoặc khoảng trắng; số kiểu 2.356.109,25 hoặc 2356109.25 đều được).
-    Dòng chữ không có số (ví dụ “Khu 2”) sẽ mở một khu mới. X là tọa độ Bắc (~2,3 triệu), Y là tọa độ Đông (~0,5 triệu); nếu gõ đảo hai cột, công cụ tự nhận ra.</p>
-    <div class="form">
-      <label class="full">Tên khu vực<input id="t-ten" value="Khu vực mỏ"></label>
-      <label>Kinh tuyến trục<select id="t-ktt">${kttOpt.map(o => `<option value="${o[0]}"${o[0] === 104 ? " selected" : ""}>${o[1]}</option>`).join("")}<option value="khac">Khác...</option></select></label>
-      <label>Kinh tuyến trục khác (độ thập phân)<input id="t-ktt2" placeholder="vd 105,25" disabled></label>
-      <label>Múi chiếu<select id="t-mui"><option value="0.9999">Múi 3° (k = 0,9999)</option><option value="0.9996">Múi 6° (k = 0,9996)</option></select></label>
+  el.innerHTML = `<div class="grid-2">
+  <div class="card"><h3 class="card-title">Bảng tọa độ điểm góc</h3>
+    <p class="card-sub">Mỗi dòng: <strong>tên điểm, X, Y</strong> — cách nhau bằng Tab, dấu chấm phẩy hoặc khoảng trắng; số kiểu 2.356.109,25 hoặc 2356109.25 đều được.
+    Dòng chữ không có số (ví dụ “Khu 2”) mở một khu mới. X là tọa độ Bắc (~2,3 triệu), Y là tọa độ Đông (~0,5 triệu); gõ đảo hai cột công cụ tự nhận ra.</p>
+    <div class="field-grid">
+      <div style="grid-column:1/-1"><label>Tên khu vực</label><input type="text" id="t-ten" value="Khu vực mỏ"></div>
+      <div><label>Kinh tuyến trục</label><select id="t-ktt">${kttOpt.map(o => `<option value="${o[0]}"${o[0] === 104 ? " selected" : ""}>${o[1]}</option>`).join("")}<option value="khac">Khác...</option></select></div>
+      <div><label>Múi chiếu</label><select id="t-mui"><option value="0.9999">Múi 3° (k = 0,9999)</option><option value="0.9996">Múi 6° (k = 0,9996)</option></select></div>
+      <div><label>Kinh tuyến trục khác (độ thập phân)</label><input type="text" id="t-ktt2" placeholder="vd 105,25" disabled></div>
     </div>
     <textarea class="coords" id="t-in" spellcheck="false" placeholder="Khu 1&#10;1	2356109	500306&#10;2	2356158	500318&#10;3	2356114	500416&#10;4	2356166	500479"></textarea>
-    <div class="row" style="margin-top:8px"><button class="btn primary" id="t-kmz">Tải KMZ</button><button class="btn" id="t-kml">Tải KML</button><button class="btn" id="t-copy">Sao chép bảng WGS84</button></div>
-    <div id="t-out" style="margin-top:10px"></div>
+    <div class="toolbar" style="margin-top:10px"><button class="btn primary" id="t-kmz">Tải KMZ</button><button class="btn" id="t-kml">Tải KML</button><button class="btn" id="t-copy">Sao chép bảng WGS84</button></div>
+    <div id="t-out"></div>
   </div>
-  <div class="panel"><h2>Xem trước</h2><div id="tool-map"></div>
-    <h3>Đổi 1 điểm WGS84 → VN-2000</h3>
-    <div class="row"><input id="t-lat" placeholder="Vĩ độ, vd 21.3270" style="width:150px"><input id="t-lon" placeholder="Kinh độ, vd 103.9150" style="width:150px"><button class="btn sm" id="t-rev">Đổi</button><span id="t-rev-out" class="small"></span></div>
-    <p class="muted small">Tham số chuyển đổi: elipxoit WGS-84, phép chiếu UTM (TM), 7 tham số VN-2000 → WGS84 theo Quyết định 05/2007/QĐ-BTNMT
+  <div class="card"><h3 class="card-title">Xem trước trên bản đồ</h3><div id="tool-map"></div>
+    <h3 class="card-title" style="margin-top:16px">Đổi 1 điểm WGS84 → VN-2000</h3>
+    <div class="toolbar"><input type="text" id="t-lat" placeholder="Vĩ độ, vd 21,3270" style="min-width:140px;flex:0 1 160px"><input type="text" id="t-lon" placeholder="Kinh độ, vd 103,9150" style="min-width:140px;flex:0 1 160px"><button class="btn" id="t-rev">Đổi</button><span id="t-rev-out"></span></div>
+    <p class="muted" style="font-size:12px">Tham số chuyển đổi: elipxoit WGS-84, phép chiếu TM, 7 tham số VN-2000 → WGS84 theo Quyết định 05/2007/QĐ-BTNMT
     (ΔX = −191,90441429 m; ΔY = −39,30318279 m; ΔZ = −111,45032835 m; ωx = −0,00928836″; ωy = 0,01975479″; ωz = −0,00427372″; k = 0,252906278 ppm). Sai số so với thư viện PROJ dưới 1 cm.</p>
   </div></div>`;
   const update = () => toolUpdate();
@@ -501,7 +775,7 @@ function renderTool(){
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Esri" }).addTo(TOOL_MAP);
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(TOOL_MAP);
     toolUpdate();
-  }).catch(e => $("#tool-map").innerHTML = `<div class="empty">${esc(e.message)}</div>`);
+  }).catch(e => $("#tool-map").innerHTML = `<div class="empty-note">${esc(e.message)}</div>`);
 }
 function toolMine(silent){
   const parts = K.parseCoordText($("#t-in").value), lon0 = ktt();
@@ -515,10 +789,10 @@ function toolUpdate(){
   const m = toolMine(true), out = $("#t-out");
   if(toolLayer && TOOL_MAP){ TOOL_MAP.removeLayer(toolLayer); toolLayer = null; }
   if(!m){ out.innerHTML = ""; return; }
-  out.innerHTML = m.canhBao.filter(c => c.loai !== "ngoai_tinh" || Math.abs(ktt() - 104) < 0.01).map(c => `<div class="alert warn">${esc(c.msg)}</div>`).join("") +
-    `<p><b>${m.parts.length} khu · ${m.parts.reduce((s, p) => s + p.pts.length, 0)} điểm${m.dienTichTinh != null ? " · diện tích " + fmt(m.dienTichTinh, 4) + " ha" : ""}</b></p>` +
-    m.parts.map(p => `<p class="small"><b>${esc(p.label || "Ranh giới")}</b>${p.dienTichTinh != null ? " — " + fmt(p.dienTichTinh, 4) + " ha" : ""}</p><table class="t"><tr><th>Điểm</th><th class="num">X</th><th class="num">Y</th><th class="num">Vĩ độ</th><th class="num">Kinh độ</th></tr>
-      ${p.pts.map(q => `<tr><td>${esc(q.ten)}</td><td class="num">${fmt(q.x, 3)}</td><td class="num">${fmt(q.y, 3)}</td><td class="num">${q.lat.toFixed(7)}</td><td class="num">${q.lon.toFixed(7)}</td></tr>`).join("")}</table>`).join("");
+  out.innerHTML = m.canhBao.filter(c => c.loai !== "ngoai_tinh" || Math.abs(ktt() - 104) < 0.01).map(c => `<div class="inline-warn">${esc(c.msg)}</div>`).join("") +
+    `<div class="list-count" style="margin-top:12px">${m.parts.length} khu · ${m.parts.reduce((s, p) => s + p.pts.length, 0)} điểm${m.dienTichTinh != null ? " · diện tích <strong>" + fmt(m.dienTichTinh, 4) + "</strong> ha" : ""}</div>` +
+    m.parts.map(p => `<h4 class="pane-sub">${esc(p.label || "Ranh giới")}${p.dienTichTinh != null ? ` <span class="muted">— ${fmt(p.dienTichTinh, 4)} ha</span>` : ""}</h4><table class="coord-table"><thead><tr><th>Điểm</th><th class="num">X</th><th class="num">Y</th><th class="num">Vĩ độ</th><th class="num">Kinh độ</th></tr></thead><tbody>
+      ${p.pts.map(q => `<tr><td>${esc(q.ten)}</td><td class="num">${fmt(q.x, 3)}</td><td class="num">${fmt(q.y, 3)}</td><td class="num">${q.lat.toFixed(7)}</td><td class="num">${q.lon.toFixed(7)}</td></tr>`).join("")}</tbody></table>`).join("");
   if(TOOL_MAP){
     toolLayer = L.featureGroup();
     m.parts.forEach(p => {
@@ -533,34 +807,37 @@ function toolUpdate(){
 // ---------------- Dữ liệu: nhập Biểu, sao lưu ----------------
 function renderData(){
   const el = $("#view-data"), custom = !!lsGet(LS_RAW, null);
-  el.innerHTML = `<div class="grid g2">
-  <div class="panel"><h2>Biểu Excel nguồn</h2>
-    <p>Đang dùng: <b>${esc(RAW.nguon || "")}</b> (${esc(RAW.ngay || "")}) ${custom ? '<span class="chip warn">bản nhập trên máy này</span>' : '<span class="chip ok">bản nhúng sẵn</span>'}</p>
-    <p class="muted small">Nhập lại Biểu khi có bản cập nhật. Biểu cần giữ cấu trúc các phụ lục hiện hành: hàng tiêu đề có “Thứ tự/TT”, cột “Tên mỏ…”, cột tọa độ “VN-2000…” (X, Y),
+  el.innerHTML = `<div class="grid-2">
+  <div class="card"><h3 class="card-title">Biểu Excel nguồn</h3>
+    <p class="card-sub">Đang dùng: <strong>${esc(RAW.nguon || "")}</strong> (${esc(RAW.ngay || "")}) — ${custom ? '<span class="status-pill dang">bản nhập trên máy này</span>' : '<span class="status-pill xong">bản nhúng sẵn</span>'}</p>
+    <p class="muted" style="font-size:12.5px">Nhập lại Biểu khi có bản cập nhật. Biểu cần giữ cấu trúc các phụ lục hiện hành: hàng tiêu đề có “Thứ tự/TT”, cột “Tên mỏ…”, cột tọa độ “VN-2000…” (X, Y),
     các khu ghi “Khu …” ở cột tên điểm. Mã mỏ = phụ lục-mục-thứ tự, nên thông tin theo dõi vẫn giữ nếu thứ tự không đổi.</p>
-    <div class="row"><input type="file" id="d-file" accept=".xlsx,.xls"> ${custom ? '<button class="btn" id="d-reset">Dùng lại bản nhúng sẵn</button>' : ""}</div>
+    <div class="toolbar"><label class="btn primary file-btn">${icon("i-upload", "ic-sm")} Chọn tệp Biểu Excel<input type="file" id="d-file" accept=".xlsx,.xls" hidden></label>${custom ? '<button class="btn" id="d-reset">Dùng lại bản nhúng sẵn</button>' : ""}</div>
     <div id="d-preview"></div>
   </div>
-  <div class="panel"><h2>Theo dõi quản lý (lưu trên trình duyệt này)</h2>
-    <p>${Object.keys(TD).length} mỏ đã có thông tin theo dõi.</p>
-    <p class="muted small">Dữ liệu theo dõi lưu ở bộ nhớ trình duyệt (localStorage). Sao lưu định kỳ ra tệp JSON; khôi phục trên máy khác bằng nút “Khôi phục”.</p>
-    <div class="row"><button class="btn" id="d-bak">Sao lưu theo dõi (JSON)</button><label class="btn">Khôi phục<input type="file" id="d-res" accept=".json" hidden></label></div>
-    <h3>Xuất toàn bộ</h3>
-    <div class="row"><button class="btn primary" id="d-kmz">KMZ toàn bộ mỏ</button><button class="btn" id="d-kmz-loai">KMZ nhóm theo loại khoáng sản</button><button class="btn" id="d-xlsx">Excel danh mục + tọa độ WGS84</button></div>
+  <div class="card"><h3 class="card-title">Theo dõi quản lý</h3>
+    <p class="card-sub"><strong>${Object.keys(TD).length}</strong> mỏ đã có thông tin theo dõi (lưu ở bộ nhớ trình duyệt này). Sao lưu định kỳ ra tệp JSON; khôi phục trên máy khác bằng nút “Khôi phục”.</p>
+    <div class="toolbar"><button class="btn" id="d-bak">Xuất sao lưu (JSON)</button><button class="btn" id="d-res">Khôi phục từ sao lưu…</button></div>
+    <h3 class="card-title" style="margin-top:18px">Xuất toàn bộ</h3>
+    <div class="toolbar"><button class="btn primary" id="d-kmz">KMZ toàn bộ mỏ</button><button class="btn" id="d-kmz-loai">KMZ nhóm theo loại</button><button class="btn" id="d-xlsx">Excel danh mục + tọa độ</button></div>
+    <p class="muted" style="font-size:12px">Địa giới 75 xã, phường dùng để đối chiếu: ${XA_LIST.length} đơn vị — chỉ để hiển thị, đối chiếu vị trí; không thay thế hồ sơ địa giới chính thức.</p>
   </div></div>`;
   $("#d-file").onchange = e => { const f = e.target.files[0]; if(f) importExcel(f); };
   if(custom) $("#d-reset").onclick = () => { if(!confirm("Bỏ Biểu đã nhập trên máy này, dùng lại bản nhúng sẵn?")) return; localStorage.removeItem(LS_RAW); RAW = KS_RAW; loadDb(); toast("Đã dùng lại bản nhúng sẵn"); renderData(); };
-  $("#d-bak").onclick = () => download("theo-doi-mo-khoang-san-" + today() + ".json", JSON.stringify({ loai: "ks_theo_doi", ngay: today(), data: TD }, null, 1), "application/json");
-  $("#d-res").onchange = e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => {
+  $("#d-bak").onclick = backupTD;
+  $("#d-res").onclick = () => $("#restore-input").click();
+  $("#d-kmz").onclick = () => exportKmz(DB.mines, "mo-khoang-san-son-la-" + today());
+  $("#d-kmz-loai").onclick = exportKmzLoai;
+  $("#d-xlsx").onclick = () => exportExcel(DB.mines);
+}
+function backupTD(){ download("theo-doi-mo-khoang-san-" + today() + ".json", JSON.stringify({ loai: "ks_theo_doi", ngay: today(), data: TD }, null, 1), "application/json"); }
+function restoreTD(f){
+  f.text().then(t => {
     const j = JSON.parse(t); if(!j || j.loai !== "ks_theo_doi" || typeof j.data !== "object") throw new Error("Tệp không phải bản sao lưu theo dõi mỏ");
     const n = Object.keys(j.data).length;
     if(!confirm("Khôi phục " + n + " mỏ có thông tin theo dõi? Thông tin hiện có của các mỏ trùng mã sẽ bị thay.")) return;
-    Object.assign(TD, j.data); lsSet(LS_TD, TD); toast("Đã khôi phục " + n + " mỏ"); renderData();
-  }).catch(err => toast(err.message, true)); };
-  $("#d-kmz").onclick = () => exportKmz(DB.mines, "mo-khoang-san-son-la-" + today());
-  $("#d-kmz-loai").onclick = () => { const list = DB.mines.filter(m => m.parts.length); const theoDoi = {}; list.forEach(m => theoDoi[m.id] = { tinhTrang: tinhTrang(m) });
-    download("mo-khoang-san-theo-loai-" + today() + ".kmz", new Blob([K.buildKmz(list, { ten: "Mỏ khoáng sản tỉnh Sơn La — theo loại", nhomTheo: "loai", colors: COLORS, theoDoi, diemGoc: true })])); };
-  $("#d-xlsx").onclick = () => exportExcel(DB.mines);
+    Object.assign(TD, j.data); lsSet(LS_TD, TD); toast("Đã khôi phục " + n + " mỏ"); updateLicenseCount(); render();
+  }).catch(err => toast(err.message, true));
 }
 function importExcel(file){
   withXlsx(() => file.arrayBuffer().then(buf => {
@@ -568,19 +845,87 @@ function importExcel(file){
     const raw = { nguon: file.name, ngay: today(), sheets: wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true }) })) };
     const r = K.parseWorkbook(raw.sheets);
     const lost = Object.keys(TD).filter(id => !r.mines.some(m => m.id === id));
-    $("#d-preview").innerHTML = `<div class="alert info">Đọc được ${r.mines.length} khu vực mỏ/điểm từ ${r.phuLuc.length} phụ lục: ${r.phuLuc.map(p => p.code + " (" + p.soMo + ")").join(", ")}.
+    if(current !== "data") show("data");
+    $("#d-preview").innerHTML = `<div class="inline-warn" style="margin-top:12px">Đọc được <strong>${r.mines.length}</strong> khu vực mỏ/điểm từ ${r.phuLuc.length} phụ lục: ${r.phuLuc.map(p => p.code + " (" + p.soMo + ")").join(", ")}.
       ${r.issues.length ? "<br>Bỏ qua: " + r.issues.map(i => esc(i.sheet)).join(", ") : ""}
-      ${lost.length ? `<br><b>${lost.length} mỏ đang có thông tin theo dõi không còn mã tương ứng</b> (${lost.slice(0, 8).join(", ")}${lost.length > 8 ? "..." : ""}) — thông tin vẫn giữ trong bản sao lưu.` : ""}</div>
+      ${lost.length ? `<br><strong>${lost.length} mỏ đang có thông tin theo dõi không còn mã tương ứng</strong> (${lost.slice(0, 8).join(", ")}${lost.length > 8 ? "..." : ""}) — thông tin vẫn giữ trong bản sao lưu.` : ""}</div>
       <button class="btn primary" id="d-apply">Dùng Biểu này</button>`;
     $("#d-apply").onclick = () => { if(!lsSet(LS_RAW, raw)) return; RAW = raw; loadDb(); toast("Đã cập nhật dữ liệu từ " + file.name); renderData(); };
   }).catch(e => toast("Không đọc được tệp Excel: " + e.message, true)));
 }
 
 // ---------------- Khởi động ----------------
-window.openDetail = openDetail; window.exportKmz = exportKmz; window.renderMap = renderMap;
+window.openDetail = openDetail; window.exportKmz = exportKmz; window.renderMap = renderMap; window.DB_ = () => DB;
+function wireShell(){
+  $$(".tab-btn[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
+  $$(".home-logo").forEach(b => b.onclick = () => show("overview"));
+  $("#side-toggle").onclick = () => setSideOpen(!$("#side-nav").classList.contains("is-open"));
+  $("#side-backdrop").onclick = () => setSideOpen(false);
+  const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
+  $("#btn-theme").onclick = () => setTheme(isDark() ? "light" : "dark");
+  $("#btn-theme").innerHTML = icon(isDark() ? "i-sun" : "i-moon");
+  $("#app-today").textContent = new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+  const gs = $("#global-search"); gs.value = F.q;
+  wireSuggest(gs);
+  document.addEventListener("keydown", e => {
+    if(e.key === "Escape"){ if($("#modal-root").innerHTML) closeDetail(); else { $("#app-menu").hidden = true; setSideOpen(false); } }
+    if(e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){ e.preventDefault(); gs.focus(); }
+  });
+  const mb = $("#app-menu-btn"), menu = $("#app-menu");
+  mb.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; mb.setAttribute("aria-expanded", String(!menu.hidden)); };
+  document.addEventListener("click", e => { if(!menu.hidden && !menu.contains(e.target)){ menu.hidden = true; mb.setAttribute("aria-expanded", "false"); } });
+  $$("[data-menu]", menu).forEach(b => b.onclick = () => { menu.hidden = true;
+    ({ import: () => { show("data"); $("#d-file").click(); }, excel: () => exportExcel(DB.mines), "kmz-loai": exportKmzLoai, backup: backupTD, restore: () => $("#restore-input").click() })[b.dataset.menu](); });
+  $("#restore-input").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if(f) restoreTD(f); };
+  $("#btn-kmz-all").onclick = () => exportKmz(DB.mines, "mo-khoang-san-son-la-" + today());
+  window.addEventListener("hashchange", () => { const v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if(v && v !== current) show(v); });
+}
+// ---------------- Ô tìm kiếm: gợi ý tên mỏ, xã, loại khoáng sản khi gõ ----------------
+function suggestItems(q){
+  const f = fold(q); if(f.length < 2) return [];
+  const score = t => { const x = fold(t); const i = x.indexOf(f); return i < 0 ? -1 : (i === 0 ? 0 : (x[i - 1] === " " ? 1 : 2)); };
+  const pick = (arr, n) => arr.map(o => Object.assign(o, { s: score(o.match || o.label) })).filter(o => o.s >= 0).sort((a, b) => a.s - b.s || a.label.localeCompare(b.label, "vi")).slice(0, n);
+  const xaCount = {}; DB.mines.forEach(m => new Set((m.xaBanDo && m.xaBanDo.length ? m.xaBanDo : m.xa.map(xaChuan)).filter(Boolean)).forEach(x => xaCount[x] = (xaCount[x] || 0) + 1));
+  const loaiCount = {}; DB.mines.forEach(m => loaiCount[m.loai] = (loaiCount[m.loai] || 0) + 1);
+  const xa = pick(XA_LIST.map(x => ({ kind: "xa", label: x.ten, val: x.ten, sub: (xaCount[x.ten] || 0) + " mỏ" })), 6);
+  const loai = pick(Object.keys(loaiCount).map(l => ({ kind: "loai", label: l, val: l, sub: loaiCount[l] + " mỏ" })), 4);
+  const mo = pick(DB.mines.map(m => ({ kind: "mo", label: m.ten, val: m.id, match: m.ten + " " + maHien(m), sub: maHien(m) + " · " + m.loai })), 7);
+  return xa.concat(loai, mo);
+}
+function wireSuggest(gs){
+  const box = document.createElement("div"); box.className = "search-suggest"; box.id = "search-suggest"; box.setAttribute("role", "listbox"); box.hidden = true;
+  gs.closest(".app-search").appendChild(box);
+  gs.setAttribute("role", "combobox"); gs.setAttribute("aria-autocomplete", "list"); gs.setAttribute("aria-controls", "search-suggest"); gs.setAttribute("aria-expanded", "false");
+  let items = [], sel = -1, gt;
+  const close = () => { box.hidden = true; sel = -1; gs.setAttribute("aria-expanded", "false"); };
+  const hl = t => { const f = fold(gs.value), x = fold(t), i = x.indexOf(f); return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + f.length)) + "</mark>" + esc(t.slice(i + f.length)); };
+  const GROUP = { xa: "Xã, phường — lọc danh sách", loai: "Loại khoáng sản — lọc danh sách", mo: "Mỏ — mở chi tiết" };
+  const draw = () => {
+    items = suggestItems(gs.value);
+    if(!items.length){ box.innerHTML = gs.value.trim().length >= 2 ? `<div class="sg-empty">Không có tên mỏ, xã hay loại khoáng sản khớp “${esc(gs.value.trim())}”. Nhấn Enter để tìm trong toàn bộ nội dung.</div>` : ""; box.hidden = !box.innerHTML; gs.setAttribute("aria-expanded", String(!box.hidden)); return; }
+    let last = "";
+    box.innerHTML = items.map((it, i) => { const g = it.kind !== last ? `<div class="sg-group">${GROUP[it.kind]}</div>` : ""; last = it.kind;
+      return g + `<div class="sg-item${i === sel ? " on" : ""}" role="option" data-i="${i}" aria-selected="${i === sel}">${icon(it.kind === "xa" ? "i-map-pin" : it.kind === "loai" ? "i-layers" : "i-pickaxe", "ic-sm")}<span class="sg-main">${hl(it.label)}</span><span class="sg-sub">${esc(it.sub)}</span></div>`; }).join("") +
+      `<div class="sg-foot">Enter: tìm “${esc(gs.value.trim())}” trong toàn bộ danh sách · ↑↓ chọn · Esc đóng</div>`;
+    box.hidden = false; gs.setAttribute("aria-expanded", "true");
+    $$(".sg-item", box).forEach(el => el.addEventListener("mousedown", e => { e.preventDefault(); choose(items[+el.dataset.i]); }));
+  };
+  const choose = it => {
+    close();
+    if(it.kind === "mo"){ gs.blur(); openDetail(it.val, "info"); return; }
+    gs.value = ""; goList(it.kind === "xa" ? { xa: it.val } : { loai: it.val });
+  };
+  const runSearch = () => { F.q = gs.value.trim(); saveF(); if(current !== "list" && current !== "map") show("list"); else render(); };
+  gs.addEventListener("input", () => { sel = -1; draw(); clearTimeout(gt); gt = setTimeout(runSearch, 250); });
+  gs.addEventListener("focus", () => { if(gs.value.trim().length >= 2) draw(); });
+  gs.addEventListener("blur", () => setTimeout(close, 120));
+  gs.addEventListener("keydown", e => {
+    if(e.key === "ArrowDown" || e.key === "ArrowUp"){ if(box.hidden) draw(); if(!items.length) return; e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; draw(); const on = $(".sg-item.on", box); if(on) on.scrollIntoView({ block: "nearest" }); }
+    else if(e.key === "Enter"){ e.preventDefault(); if(sel >= 0 && items[sel]) choose(items[sel]); else { clearTimeout(gt); close(); runSearch(); } }
+    else if(e.key === "Escape"){ e.stopPropagation(); close(); }
+  });
+}
+
 loadDb();
-$$("#tabs button").forEach(b => b.onclick = () => show(b.dataset.view));
-$("#drawer-mask").onclick = closeDetail;
-document.addEventListener("keydown", e => { if(e.key === "Escape") closeDetail(); });
-const startView = (location.hash.match(/^#\/(\w+)/) || [])[1];
-show(["overview", "list", "map", "review", "tool", "data"].includes(startView) ? startView : "overview");
+wireShell();
+show((location.hash.match(/^#\/(\w+)/) || [])[1] || "overview");

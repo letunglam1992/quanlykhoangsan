@@ -4,7 +4,7 @@
     python3 build.py [duong-dan/Bieu_QH.xlsx]
 
 - Có đường dẫn Excel: đọc lại Biểu (openpyxl, giá trị đã tính) -> data-bieu-qh.js
-- Ghép src/app.html + app.css + app.js + ks-core.js + data-bieu-qh.js
+- Ghép src/app.html + app-mau.css (CSS gốc của phần mềm dự án đầu tư) + app.css + app.js + ks-core.js + data-bieu-qh.js
   + data-ranh-xa.js (địa giới 75 xã, phường) -> index.html
 - Gọi node xuat-kmz.js -> kmz/*.kmz
 """
@@ -48,7 +48,7 @@ def dump_excel(path):
 def build_html():
     tpl = read(os.path.join(HERE, "src", "app.html"))
     parts = {
-        "/*@@CSS*/": read(os.path.join(HERE, "src", "app.css")),
+        "/*@@CSS*/": read(os.path.join(HERE, "src", "app-mau.css")) + "\n" + read(os.path.join(HERE, "src", "app.css")),
         "/*@@CORE*/": read(os.path.join(HERE, "ks-core.js")),
         "/*@@DATA*/": read(os.path.join(HERE, "data-bieu-qh.js")),
         "/*@@XA*/": read(os.path.join(HERE, "data-ranh-xa.js")),
